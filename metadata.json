@@ -1,0 +1,6 @@
+{
+  "name": "REALITY QUEST",
+  "description": "The Real-World Intelligence Academy — a bilingual, Bangladesh-first 3D learning game developing Practical, Social, and Intellectual Presence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
