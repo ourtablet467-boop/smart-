@@ -265,8 +265,8 @@ export function HomeView({
                   ? 'স্মার্ট রুম আলফা: বিশ্ববিদ্যালয় সেমিনার'
                   : 'Smart Room Alpha: University Seminar'
                 : language === 'bn'
-                  ? 'U1-S04, U5-S01 ও U3-S06 (ভয়েস ল্যাব)'
-                  : 'U1-S04, U5-S01 & U3-S06 (Voice Lab)'}
+                  ? 'U1-S04, U5-S01, U3-S06 ও U4-S01 (৩ডি গাড়ি ল্যাব)'
+                  : 'U1-S04, U5-S01, U3-S06 & U4-S01 (3D Car Lab)'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {shopCompleted
@@ -274,8 +274,8 @@ export function HomeView({
                   ? '৩ জন ভিন্ন অংশগ্রহণকারীর সাথে ৩ডি সেমিনারে অংশ নিন ও ৬-মাত্রার মূল্যায়ন পান।'
                   : 'Join 3 distinct seated NPCs in an interactive 3D seminar with 6-dimension assessment.'
                 : language === 'bn'
-                  ? 'প্রশ্ন কৌশল, ৩ডি ট্যাপ ল্যাব এবং লোকাল ব্রাউজার রেকর্ডিংসহ নতুন ভয়েস ও উপস্থাপনা কোর্স চালু হয়েছে।'
-                  : 'Explore Questioning, the 3D Tap Lab, and our new local-first Voice & Presenter Delivery course.'}
+                  ? 'প্রশ্ন কৌশল, ৩ডি ট্যাপ ল্যাব, ভয়েস ল্যাব এবং নতুন ৩ডি গাড়ির অংশ ও যাত্রী-পরিচিতি ল্যাব (U4-S01) চালু হয়েছে।'
+                  : 'Explore Questioning, the 3D Tap Lab, Voice Delivery, and the new 3D Car Anatomy & Passenger Lab (U4-S01).'}
             </p>
           </div>
           <button

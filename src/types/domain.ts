@@ -488,6 +488,7 @@ export interface SkillLearningProgress {
   realMissionConfirmed: boolean;
   labInteractions?: string[];
   voicePracticeEvidence?: VoicePracticeEvidence;
+  carExplorationEvidence?: CarExplorationEvidence;
   masteryScore: number | null;
   completedAt?: string;
   xpAwarded: number;
@@ -513,6 +514,82 @@ export type TapComponentId =
   | 'aerator'
   | 'hot_cold_mark'
   | 'sensor_window';
+
+export type VehicleViewMode = 'exterior' | 'interior' | 'cutaway';
+
+export type VehicleComponentCategory =
+  | 'exterior'
+  | 'cabin'
+  | 'seating'
+  | 'visibility'
+  | 'storage'
+  | 'comfort';
+
+export type VehicleComponentZone = 'exterior' | 'interior';
+
+export type VehicleComponentId =
+  | 'body_shell'
+  | 'roof'
+  | 'bonnet'
+  | 'boot'
+  | 'front_bumper'
+  | 'rear_bumper'
+  | 'front_grille'
+  | 'headlights'
+  | 'tail_lights'
+  | 'front_windshield'
+  | 'rear_windshield'
+  | 'side_windows'
+  | 'side_mirrors'
+  | 'passenger_doors'
+  | 'exterior_door_handles'
+  | 'wheels_tyres'
+  | 'dashboard'
+  | 'steering_wheel'
+  | 'driver_seat'
+  | 'front_passenger_seat'
+  | 'rear_bench'
+  | 'seatbelts'
+  | 'door_panels'
+  | 'rearview_mirror'
+  | 'air_vents'
+  | 'center_console'
+  | 'passenger_inner_handle'
+  | 'glove_compartment'
+  | 'cabin_light';
+
+export interface VehicleComponentQuickQuestion {
+  prompt: LocalizedText;
+  options: Array<{
+    id: string;
+    label: LocalizedText;
+    isCorrect: boolean;
+    explanation: LocalizedText;
+  }>;
+}
+
+export interface VehicleComponentSpec {
+  id: VehicleComponentId;
+  name: LocalizedText;
+  description: LocalizedText;
+  category: VehicleComponentCategory;
+  zone: VehicleComponentZone;
+  preferredViewMode: VehicleViewMode;
+  positionReference: LocalizedText;
+  purpose: LocalizedText;
+  passengerTip: LocalizedText;
+  variationNote: LocalizedText;
+  relatedSkillId: string;
+  quickQuestion: VehicleComponentQuickQuestion;
+}
+
+export interface CarExplorationEvidence {
+  viewedModes: VehicleViewMode[];
+  inspectedExteriorIds: VehicleComponentId[];
+  inspectedInteriorIds: VehicleComponentId[];
+  cameraActions: string[];
+  completedAt: string;
+}
 
 export interface CourseVisualNode {
   id: string;
@@ -590,8 +667,8 @@ export interface CourseDefinition {
   orderedStages: LearningStageId[];
   minReflectionLength: number;
   minRecordingDurationSec?: number;
-  visualType: 'flow_map' | 'tap_3d_lab' | 'presentation_map';
-  simulationType: 'shop_dialogue' | 'tap_3d_sim' | 'voice_lab_sim';
+  visualType: 'flow_map' | 'tap_3d_lab' | 'presentation_map' | 'car_anatomy_map';
+  simulationType: 'shop_dialogue' | 'tap_3d_sim' | 'voice_lab_sim' | 'car_3d_sim';
   introPoints: Array<{ title: LocalizedText; body: LocalizedText }>;
   visualNodes: CourseVisualNode[];
   concepts: CourseConcept[];

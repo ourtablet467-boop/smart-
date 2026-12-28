@@ -13,6 +13,13 @@ import { VOICE_PERSONA_CONFIGS } from '../data/voiceLabData';
 import { U3_S06_MIN_RECORDING_SEC } from '../data/u3s06LearningContent';
 import { validateVoiceRecordingEvidence } from '../game/voiceLabEngine';
 import { askShopkeeperAi } from '../services/aiService';
+import {
+  type CarCameraAction,
+  recordCarCameraAction,
+  recordCarComponentInspection,
+  recordCarViewMode,
+  validateCarExplorationEvidence,
+} from '../game/carLabEngine';
 import type {
   CompletionAwardResult,
   Language,
@@ -20,8 +27,11 @@ import type {
   SkillLearningProgress,
   TapComponentId,
   TapTypeId,
+  VehicleComponentId,
+  VehicleViewMode,
   VoicePracticeEvidence,
 } from '../types/domain';
+import CarLabScene from '../world/CarLabScene';
 import TapLabScene from '../world/TapLabScene';
 import { VoiceRecorderLab } from './VoiceRecorderLab';
 
@@ -71,6 +81,11 @@ export function SkillLearningPlayer({
     sensor_tap: false,
   });
   const [mixerSide, setMixerSide] = useState<'cold' | 'neutral'>('cold');
+
+  // Car 3D lab interactive state (used when visualType === 'car_anatomy_map' or simulationType === 'car_3d_sim')
+  const [carViewMode, setCarViewMode] = useState<VehicleViewMode>('exterior');
+  const [selectedCarComponentId, setSelectedCarComponentId] =
+    useState<VehicleComponentId | null>(null);
 
   // Honest completion feedback state
   const [completionResult, setCompletionResult] = useState<CompletionAwardResult | null>(null);
@@ -153,6 +168,53 @@ export function SkillLearningPlayer({
   const handleToggleMixerSide = (side: 'cold' | 'neutral') => {
     setMixerSide(side);
     recordLabInteraction(`mixer_side:${side}`);
+  };
+
+  const handleChangeCarViewMode = (nextMode: VehicleViewMode) => {
+    setCarViewMode(nextMode);
+    setProgress((prev) => {
+      const tag = `car_view:${nextMode}`;
+      const existing = prev.labInteractions ?? [];
+      const nextTags = existing.includes(tag) ? existing : [...existing, tag].slice(0, 60);
+      return {
+        ...prev,
+        carExplorationEvidence: recordCarViewMode(prev.carExplorationEvidence, nextMode),
+        labInteractions: nextTags,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  };
+
+  const handleSelectCarComponent = (componentId: VehicleComponentId) => {
+    setSelectedCarComponentId(componentId);
+    setProgress((prev) => {
+      const tag = `car_comp:${componentId}`;
+      const existing = prev.labInteractions ?? [];
+      const nextTags = existing.includes(tag) ? existing : [...existing, tag].slice(0, 60);
+      return {
+        ...prev,
+        carExplorationEvidence: recordCarComponentInspection(
+          prev.carExplorationEvidence,
+          componentId,
+        ),
+        labInteractions: nextTags,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  };
+
+  const handleCarCameraAction = (action: CarCameraAction) => {
+    setProgress((prev) => {
+      const tag = `car_cam:${action}`;
+      const existing = prev.labInteractions ?? [];
+      const nextTags = existing.includes(tag) ? existing : [...existing, tag].slice(0, 60);
+      return {
+        ...prev,
+        carExplorationEvidence: recordCarCameraAction(prev.carExplorationEvidence, action),
+        labInteractions: nextTags,
+        updatedAt: new Date().toISOString(),
+      };
+    });
   };
 
   const handleNext = () => {
@@ -362,6 +424,33 @@ export function SkillLearningPlayer({
                   </div>
                 )}
 
+                {course.visualType === 'car_anatomy_map' && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                      <span>
+                        {language === 'bn'
+                          ? 'বাহ্যিক, ভেতরের কেবিন ও কাটঅ্যাওয়ে দৃশ্য পরিবর্তন করুন এবং ৩ডি গাড়ির অংশ বা তালিকা ক্লিক করে দেখুন।'
+                          : 'Switch between Exterior, Interior & Cutaway modes and click parts on the 3D car or directory.'}
+                      </span>
+                      <span className="font-mono text-[11px] text-sky-300">
+                        {language === 'bn'
+                          ? `পর্যবেক্ষণ রেকর্ড: ${interactiveLabCount}`
+                          : `Inspections logged: ${interactiveLabCount}`}
+                      </span>
+                    </div>
+                    <CarLabScene
+                      lang={language}
+                      viewMode={carViewMode}
+                      selectedComponentId={selectedCarComponentId}
+                      evidence={progress.carExplorationEvidence}
+                      mode="explore"
+                      onChangeViewMode={handleChangeCarViewMode}
+                      onSelectComponent={handleSelectCarComponent}
+                      onCameraAction={handleCarCameraAction}
+                    />
+                  </div>
+                )}
+
                 {course.visualType === 'presentation_map' && (
                   <div className="rounded-xl border border-indigo-500/40 bg-[#0B1124] px-4 py-3 text-xs text-indigo-200">
                     {language === 'bn'
@@ -372,9 +461,11 @@ export function SkillLearningPlayer({
 
                 <div
                   className={`grid gap-2 ${
-                    course.visualNodes.length <= 4
-                      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
-                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+                    course.visualNodes.length <= 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : course.visualNodes.length <= 4
+                        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+                        : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
                   }`}
                 >
                   {course.visualNodes.map((node, idx) => {
@@ -383,7 +474,17 @@ export function SkillLearningPlayer({
                       <div key={node.id} className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setSelectedVisualId(node.id)}
+                          onClick={() => {
+                            setSelectedVisualId(node.id);
+                            if (
+                              course.visualType === 'car_anatomy_map' &&
+                              (node.id === 'exterior' ||
+                                node.id === 'interior' ||
+                                node.id === 'cutaway')
+                            ) {
+                              handleChangeCarViewMode(node.id);
+                            }
+                          }}
                           className={`flex h-full w-full flex-col rounded-lg border p-3 text-left text-xs transition-colors ${
                             active
                               ? 'border-violet-400 bg-[#1B234D] text-white'
@@ -542,6 +643,36 @@ export function SkillLearningPlayer({
                           updatedAt: new Date().toISOString(),
                         }));
                       }}
+                    />
+                  </div>
+                )}
+
+                {course.simulationType === 'car_3d_sim' && (
+                  <div className="space-y-3">
+                    <div
+                      className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                        validateCarExplorationEvidence(progress.carExplorationEvidence).valid
+                          ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {validateCarExplorationEvidence(progress.carExplorationEvidence).valid
+                        ? language === 'bn'
+                          ? '৩ডি গাড়ি অনুসন্ধানের সব শর্ত (বাহ্যিক/ভেতরের/কাটঅ্যাওয়ে দৃশ্য, ৩+ বাইরের ও ৩+ ভেতরের অংশ এবং ক্যামেরা নিয়ন্ত্রণ) পূর্ণ হয়েছে — নিচের একটি যাত্রী অভ্যাস বেছে নিয়ে পরবর্তী ধাপে যান।'
+                          : 'All 3D Car exploration checks passed (Exterior/Interior/Cutaway visited, 3+ exterior & 3+ interior parts, camera controlled) — pick a passenger habit below to continue.'
+                        : language === 'bn'
+                          ? 'এই ধাপটি সম্পূর্ণ করতে বাহ্যিক, ভেতরের ও কাটঅ্যাওয়ে ৩টি দৃশ্যই দেখুন, অন্তত ৩টি বাইরের ও ৩টি ভেতরের অংশ নির্বাচন করুন, ক্যামেরা ঘোরান বা জুম করুন এবং নিচের একটি বিকল্প বাছুন।'
+                          : 'To unlock Stage 6: visit Exterior, Interior & Cutaway modes, inspect 3+ exterior & 3+ interior parts, rotate/zoom/reset camera, and choose one passenger habit below.'}
+                    </div>
+                    <CarLabScene
+                      lang={language}
+                      viewMode={carViewMode}
+                      selectedComponentId={selectedCarComponentId}
+                      evidence={progress.carExplorationEvidence}
+                      mode="simulate"
+                      onChangeViewMode={handleChangeCarViewMode}
+                      onSelectComponent={handleSelectCarComponent}
+                      onCameraAction={handleCarCameraAction}
                     />
                   </div>
                 )}

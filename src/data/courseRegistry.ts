@@ -39,6 +39,19 @@ import {
   U3_S06_PRESENTATION_NODES,
   U3_S06_XP_REWARD,
 } from './u3s06LearningContent';
+import {
+  U4_S01_ADAPTIVE_SCENARIO,
+  U4_S01_CHALLENGE,
+  U4_S01_CONCEPTS,
+  U4_S01_GUIDED_EXERCISES,
+  U4_S01_INTRO_POINTS,
+  U4_S01_MASTERY_QUESTIONS,
+  U4_S01_ORDERED_STAGES,
+  U4_S01_SIMULATION_OPTIONS,
+  U4_S01_SKILL_ID,
+  U4_S01_VISUAL_NODES,
+  U4_S01_XP_REWARD,
+} from './u4s01LearningContent';
 
 export const OFFICIAL_LEARNING_STAGES: LearningStageId[] = [
   'introduction',
@@ -257,6 +270,73 @@ export const COURSE_REGISTRY: Record<string, CourseDefinition> = {
     },
     adaptiveScenario: U3_S06_ADAPTIVE_SCENARIO,
     bridgeToSmartRoom: true,
+  },
+  [U4_S01_SKILL_ID]: {
+    skillId: U4_S01_SKILL_ID,
+    universeId: 'U4',
+    domain: 'practical',
+    title: {
+      bn: 'গাড়ির বাহ্যিক ও অভ্যন্তরীণ অংশ পরিচিতি (১০-ধাপের ৩ডি ল্যাব)',
+      en: '3D Car Anatomy & Passenger Intelligence (10-Stage Lab)',
+    },
+    subtitle: {
+      bn: 'বাহ্যিক, কেবিন ও কাটঅ্যাওয়ে দৃশ্য — ২৯টি যাত্রী-দৃশ্যমান অংশ ও নিরাপত্তা শিক্ষা',
+      en: 'Exterior, Interior & Cutaway 3D exploration — 29 passenger-visible parts (non-driving)',
+    },
+    shortDescription: {
+      bn: 'বাংলাদেশি ডান-হাতি চালনার (RHD) প্রতিনিধিত্বমূলক ৩ডি সিডানে বডি, দরজা, সিটবেল্ট, ড্যাশবোর্ড, আয়না, স্টোরেজ ও ভেন্ট শনাক্তকরণ (গাড়ি চালানো নয়)।',
+      en: 'Interactive 3D RHD passenger sedan featuring Exterior, Interior, and Cutaway views, 29 selectable components, and passenger-only safety education.',
+    },
+    status: 'available',
+    xpReward: U4_S01_XP_REWARD,
+    achievementId: 'skill_u4_s01_master',
+    orderedStages: [...U4_S01_ORDERED_STAGES],
+    minReflectionLength: 8,
+    visualType: 'car_anatomy_map',
+    simulationType: 'car_3d_sim',
+    introPoints: U4_S01_INTRO_POINTS,
+    visualNodes: U4_S01_VISUAL_NODES,
+    concepts: U4_S01_CONCEPTS,
+    guidedExercises: U4_S01_GUIDED_EXERCISES,
+    simulationPrompt: {
+      bn: '৩ডি গাড়ির বাহ্যিক, ভেতরের ও কাটঅ্যাওয়ে দৃশ্য ঘুরে দেখুন, অন্তত ৩টি বাইরের ও ৩টি ভেতরের অংশ নির্বাচন করুন, ক্যামেরা ঘোরান এবং নিরাপদ যাত্রী অভ্যাস বেছে নিন:',
+      en: 'Explore Exterior, Interior & Cutaway views, inspect at least 3 exterior and 3 interior parts, use a camera control, and pick the safest passenger habit below:',
+    },
+    simulationOptions: U4_S01_SIMULATION_OPTIONS,
+    challenge: U4_S01_CHALLENGE,
+    realMission: {
+      heading: {
+        bn: 'নিরাপদ ও ঐচ্ছিক স্থির গাড়ি পর্যবেক্ষণ (স্ব-প্রতিবেদিত)',
+        en: 'Optional, Safe Stationary Car Observation (Self-Reported)',
+      },
+      description: {
+        bn: 'অভিভাবক বা গাড়ির মালিকের অনুমতি ও তত্ত্বাবধানে নিরাপদে পার্ক করা পরিচিত গাড়ির বাইরে থেকে বনেট, বুট, সাইড মিরর ও চাকা চিনুন এবং ভেতরে ডান-বাম সিট ও সিটবেল্ট লক্ষ্য করুন। অপরিচিত গাড়ি, চলন্ত রাস্তা, অজানা সুইচ স্পর্শ, ছবি তোলা বা GPS বাধ্যতামূলক নয়।',
+        en: 'With adult permission beside a familiar, stationary, parked car, visually note the bonnet, boot, side mirrors, passenger doors, seatbelt, and RHD front-left passenger seat. Do NOT touch unknown controls, sit in unfamiliar cars, go near traffic, or upload photos/GPS.',
+      },
+      notePlaceholder: {
+        bn: 'ঐচ্ছিক নোট: পরিচিত পার্ক করা গাড়িতে কোন কোন অংশ চিনতে পারলেন?',
+        en: 'Optional note: which parts did you observe visually on a familiar parked car?',
+      },
+      safetyNotice: {
+        bn: 'সতর্কতা: এটি কেবল যাত্রী-পরিচিতি — কখনোই অপরিচিত গাড়িতে উঠবেন না, রাস্তা বা ট্রাফিকের পাশে দাঁড়াবেন না বা চালকের নিয়ন্ত্রণ স্পর্শ করবেন না।',
+        en: 'Safety rule: passenger observation only — never enter unfamiliar vehicles, approach moving traffic, or touch driver controls.',
+      },
+      confirmLabel: {
+        bn: 'আমি নিশ্চিত করছি এই পর্যবেক্ষণ ঐচ্ছিক, নিরাপদ পরিবেশে এবং স্ব-প্রতিবেদিত।',
+        en: 'I confirm this observation is optional, safely supervised, and self-reported.',
+      },
+    },
+    masteryQuestions: U4_S01_MASTERY_QUESTIONS,
+    reflectionPrompt: {
+      bn: 'গাড়ির কোন অংশটি আগে আপনার কাছে অচেনা ছিল, কোনটি এখন পরিষ্কার চিনতে পারেন, RHD ও LHD-এর কোন পার্থক্য অবাক করেছে এবং পরবর্তীতে কী দেখতে চান?',
+      en: 'Which component felt unfamiliar at first, which can you now recognize clearly, what RHD/LHD or visibility detail surprised you, and what will you explore next?',
+    },
+    reflectionPlaceholder: {
+      bn: 'কমপক্ষে এক বাক্যে আপনার প্রতিফলন লিখুন…',
+      en: 'Write at least one concise sentence…',
+    },
+    adaptiveScenario: U4_S01_ADAPTIVE_SCENARIO,
+    bridgeToSmartRoom: false,
   },
 };
 

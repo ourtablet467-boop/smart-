@@ -18,8 +18,8 @@ export const LEARNING_MODES: LearningMode[] = [
     },
     status: 'available',
     implementedDetail: {
-      bn: 'পাড়া-মহল্লা ও মুদি দোকানের ৩ডি দৃশ্য চালু আছে।',
-      en: 'Neighbourhood & Grocery Shop 3D scene is playable.',
+      bn: 'পাড়া-মহল্লা, ৩ডি ট্যাপ ল্যাব ও ৩ডি গাড়ির অংশ পরিচিতি (U4-S01) দৃশ্য চালু আছে।',
+      en: 'Neighbourhood, 3D Tap Lab & 3D Car Anatomy Lab (U4-S01) scenes are playable.',
     },
   },
   {
@@ -203,7 +203,7 @@ export const INTELLIGENCE_UNIVERSES: IntelligenceUniverse[] = [
       bn: 'যাত্রী হিসেবে গাড়ি ও গণপরিবহনের অংশ চেনা এবং নিরাপত্তা সচেতনতা।',
       en: 'Passenger familiarity, component recognition, warning indicators, and safety awareness.',
     },
-    status: 'planned',
+    status: 'in_development',
     availableModes: ['explore_3d', 'intelligence_challenges'],
     accentHex: '#3B82F6',
   },
@@ -342,7 +342,7 @@ const RAW_SKILLS_BY_UNIVERSE: Record<string, { domain: IntelligenceDomain; modes
     domain: 'practical',
     modes: ['explore_3d', 'intelligence_challenges'],
     items: [
-      ['U4-S01', 'Car Anatomy', 'গাড়ির বাহ্যিক ও অভ্যন্তরীণ অংশ', 'Identifying major passenger-visible car components.'],
+      ['U4-S01', 'Car Anatomy', 'গাড়ির বাহ্যিক ও অভ্যন্তরীণ অংশ', 'Identifying major passenger-visible exterior and cabin components in interactive 3D.', 'available'],
       ['U4-S02', 'Mirrors & Window Systems', 'আয়না ও জানালা ব্যবস্থা', 'Understanding side mirrors, rear-view, and window controls.'],
       ['U4-S03', 'Doors, Locks & Central Locking', 'দরজা, লক ও চাইল্ড লক', 'Recognizing handles, locks, and passenger child-safety locks.'],
       ['U4-S04', 'Seats, Seatbelts & Passenger Controls', 'সিট, সিটবেল্ট ও যাত্রী নিয়ন্ত্রণ', 'Safe seating adjustment and seatbelt fastening awareness.'],
@@ -466,7 +466,7 @@ export const SKILLS: Skill[] = INTELLIGENCE_UNIVERSES.flatMap((universe) => {
     languages: ['bn', 'en'],
     learningModes: def.modes,
     recommendedStages:
-      id === 'U1-S04' || id === 'U5-S01' || id === 'U3-S06'
+      id === 'U1-S04' || id === 'U5-S01' || id === 'U3-S06' || id === 'U4-S01'
         ? [
             'introduction',
             'visual_learning',
@@ -582,6 +582,18 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
     criteriaNote: {
       bn: 'U3-S06 এর ১০টি ধাপ ও ভয়েস অনুশীলন সম্পন্ন করলে',
       en: 'Complete all 10 stages of U3-S06 with voice practice evidence',
+    },
+  },
+  {
+    id: 'skill_u4_s01_master',
+    title: { bn: 'গাড়ির অংশ ও যাত্রী সচেতনতা দক্ষ', en: '3D Car Anatomy Complete' },
+    description: {
+      bn: 'U4-S01 এর ৩ডি গাড়ি ল্যাব (বাহ্যিক, ভেতরের ও কাটঅ্যাওয়ে) ও সম্পূর্ণ ১০-ধাপের কোর্স সম্পন্ন করেছেন।',
+      en: 'Completed the 3D Passenger Car Lab (Exterior, Interior & Cutaway) and all 10 stages of U4-S01.',
+    },
+    criteriaNote: {
+      bn: 'U4-S01 এর ১০টি ধাপ ও ৩ডি অনুসন্ধান সম্পন্ন করলে',
+      en: 'Complete all 10 stages of U4-S01 with verified 3D vehicle exploration',
     },
   },
 ];

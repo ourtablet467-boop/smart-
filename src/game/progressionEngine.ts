@@ -195,10 +195,25 @@ export function recomputeSkillScores(profile: UserProfile): {
     return valid.length > 0 ? Math.round(valid.reduce((s, n) => s + n, 0) / valid.length) : null;
   };
 
-  // Practical IQ: shop decision + situational awareness
-  const practicalIq = avgNonNull([avgShopDim('decision_making'), avgShopDim('situational_awareness')]);
+  // Practical IQ: shop decision + situational awareness + validated practical courses (U4-S01, U5-S01)
+  const u4Progress = profile.skillLearningProgress?.['U4-S01'];
+  const u4Check = u4Progress ? validateCourseCompletion(u4Progress) : null;
+  const hasValidU4Course = Boolean(u4Check?.valid && u4Check.computedMasteryScore !== null);
+
+  const u5Progress = profile.skillLearningProgress?.['U5-S01'];
+  const u5Check = u5Progress ? validateCourseCompletion(u5Progress) : null;
+  const hasValidU5Course = Boolean(u5Check?.valid && u5Check.computedMasteryScore !== null);
+
+  const practicalIq = avgNonNull([
+    avgShopDim('decision_making'),
+    avgShopDim('situational_awareness'),
+    hasValidU4Course ? u4Check!.computedMasteryScore : null,
+    hasValidU5Course ? u5Check!.computedMasteryScore : null,
+  ]);
+  const practicalSources =
+    distinctMissionCount + (hasValidU4Course ? 1 : 0) + (hasValidU5Course ? 1 : 0);
   const practicalEvidence: SkillScoreEvidenceStatus =
-    distinctMissionCount >= 2 ? 'assessed' : distinctMissionCount === 1 ? 'provisional' : 'not_assessed';
+    practicalSources >= 2 ? 'assessed' : practicalSources === 1 ? 'provisional' : 'not_assessed';
 
   // Social IQ: shop comm/questioning + Smart Room listening/questioning/respectful disagreement
   const socialIq = avgNonNull([

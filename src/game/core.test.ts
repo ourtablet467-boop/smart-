@@ -25,12 +25,32 @@ import {
   U5_S01_SKILL_ID,
   U5_S01_XP_REWARD,
 } from '../data/u5s01LearningContent';
+import * as THREE from 'three';
 import {
   U3_S06_MIN_RECORDING_SEC,
   U3_S06_ORDERED_STAGES,
   U3_S06_SKILL_ID,
   U3_S06_XP_REWARD,
 } from '../data/u3s06LearningContent';
+import {
+  U4_S01_ADAPTIVE_SCENARIO,
+  U4_S01_CHALLENGE,
+  U4_S01_GUIDED_EXERCISES,
+  U4_S01_MASTERY_QUESTIONS,
+  U4_S01_ORDERED_STAGES,
+  U4_S01_SKILL_ID,
+  U4_S01_XP_REWARD,
+} from '../data/u4s01LearningContent';
+import {
+  EXTERIOR_COMPONENT_IDS,
+  INTERIOR_COMPONENT_IDS,
+  REPRESENTATIVE_VEHICLE_INFO,
+  VEHICLE_CATEGORY_LABELS,
+  VEHICLE_COMPONENTS,
+  getVehicleComponentById,
+  getVehicleComponentsByCategory,
+  getVehicleComponentsByZone,
+} from '../data/vehicleComponents';
 import { VOICE_PERSONA_CONFIGS, VOICE_PERSONA_ORDER } from '../data/voiceLabData';
 import { VOICE_PERSONAS } from '../data/futureSystems';
 import {
@@ -38,7 +58,21 @@ import {
   getFirebaseStatus,
   migrateAndValidateProfile,
 } from '../services/persistence';
-import type { SkillLearningProgress } from '../types/domain';
+import type { CarExplorationEvidence, SkillLearningProgress } from '../types/domain';
+import { buildProceduralPassengerSedan } from '../world/carModels';
+import { disposeSceneResources } from '../world/sceneUtils';
+import {
+  applyCarCutawayVisibility,
+  cleanupTrackedResources,
+  computeCarCameraPreset,
+  createInitialCarExplorationEvidence,
+  recordCarCameraAction,
+  recordCarComponentInspection,
+  recordCarViewMode,
+  resolveCarViewportRenderMode,
+  sanitizeCarExplorationEvidence,
+  validateCarExplorationEvidence,
+} from './carLabEngine';
 import {
   computeCourseMasteryScore,
   countValidCompletedStages,
@@ -1400,5 +1434,392 @@ test('M4-22. persistence sanitizes malformed U3-S06 progress when voicePracticeE
   assert.equal(sanitized.completedStages.includes('ai_simulation'), false);
   assert.equal(sanitized.currentStage, 'ai_simulation');
 });
+
+// =========================================================================
+// MILESTONE 05 TESTS: U4-S01 3D Car Anatomy & Passenger Intelligence Lab
+// =========================================================================
+
+function makeValidCarExplorationEvidence(): CarExplorationEvidence {
+  let ev = createInitialCarExplorationEvidence();
+  ev = recordCarViewMode(ev, 'interior');
+  ev = recordCarViewMode(ev, 'cutaway');
+  ev = recordCarComponentInspection(ev, 'bonnet');
+  ev = recordCarComponentInspection(ev, 'side_mirrors');
+  ev = recordCarComponentInspection(ev, 'wheels_tyres');
+  ev = recordCarComponentInspection(ev, 'driver_seat');
+  ev = recordCarComponentInspection(ev, 'steering_wheel');
+  ev = recordCarComponentInspection(ev, 'glove_compartment');
+  ev = recordCarCameraAction(ev, 'rotate_right');
+  return ev;
+}
+
+function makeCompletedU4S01Progress(options?: {
+  allMasteryCorrect?: boolean;
+  adaptiveCorrect?: boolean;
+  omitCarEvidence?: boolean;
+  partialStages?: number;
+}): SkillLearningProgress {
+  const opts = {
+    allMasteryCorrect: true,
+    adaptiveCorrect: true,
+    omitCarEvidence: false,
+    partialStages: 10,
+    ...options,
+  };
+  const stages = U4_S01_ORDERED_STAGES.slice(0, opts.partialStages);
+  return {
+    skillId: U4_S01_SKILL_ID,
+    currentStage: stages[stages.length - 1],
+    completedStages: stages,
+    guidedPracticeAnswers: {
+      u4_gp_1: 'u4_gp1_glovebox',
+      u4_gp_2: 'u4_gp2_mirror_win',
+      u4_gp_3: 'u4_gp3_boot_console',
+      u4_gp_4: 'u4_gp4_belt_inside',
+    },
+    simulationChoiceId: 'u4_sim_rhd_scan',
+    challengeQuestionId: 'u4_ch_lhd_adapt',
+    masteryAnswers: {
+      u4_m_q1: opts.allMasteryCorrect ? 'u4_m1_pass' : 'u4_m1_drv',
+      u4_m_q2: opts.allMasteryCorrect ? 'u4_m2_diff' : 'u4_m2_same',
+      u4_m_q3: opts.allMasteryCorrect ? 'u4_m3_airbag' : 'u4_m3_ac',
+      u4_m_q4: 'u4_m4_dooring',
+      u4_m_q5: 'u4_m5_comfort',
+      u4_m_q6: 'u4_m6_boundary',
+    },
+    adaptiveAnswerId: opts.adaptiveCorrect ? 'u4_ad_mpv_correct' : 'u4_ad_mpv_wrong',
+    reflectionText: 'Practiced exterior walk-around, RHD cabin seats, and passenger safety.',
+    realMissionNote: 'Observed parked family sedan beside adult.',
+    realMissionConfirmed: true,
+    carExplorationEvidence: opts.omitCarEvidence ? undefined : makeValidCarExplorationEvidence(),
+    xpAwarded: 0,
+    masteryScore: null,
+    updatedAt: '2026-12-27T14:00:00.000Z',
+  };
+}
+
+test('M5-01. COURSE_REGISTRY registers U4-S01 Car Anatomy alongside existing courses', () => {
+  const courses = getRegisteredCourses();
+  assert.equal(courses.length, 4);
+  const u4 = getCourseDefinition(U4_S01_SKILL_ID);
+  assert.ok(u4);
+  assert.equal(u4.visualType, 'car_anatomy_map');
+  assert.equal(u4.simulationType, 'car_3d_sim');
+  assert.equal(u4.xpReward, U4_S01_XP_REWARD);
+  assert.equal(u4.orderedStages.length, 10);
+  assert.ok(COURSE_REGISTRY['U1-S04']);
+  assert.ok(COURSE_REGISTRY['U5-S01']);
+  assert.ok(COURSE_REGISTRY['U3-S06']);
+});
+
+test('M5-02. U4 universe is in_development, U4-S01 is available, and 100 curriculum skills stay intact', () => {
+  const u4Universe = INTELLIGENCE_UNIVERSES.find((u) => u.id === 'U4');
+  assert.ok(u4Universe);
+  assert.equal(u4Universe.status, 'in_development');
+  const u4s01 = SKILLS.find((s) => s.id === U4_S01_SKILL_ID);
+  assert.ok(u4s01);
+  assert.equal(u4s01.status, 'available');
+  assert.equal(u4s01.recommendedStages.length, 10);
+  const plannedU4 = SKILLS.filter((s) => s.universeId === 'U4' && s.id !== U4_S01_SKILL_ID);
+  assert.equal(plannedU4.length, 9);
+  assert.ok(plannedU4.every((s) => s.status === 'planned'));
+  assert.equal(SKILLS.length, 100);
+});
+
+test('M5-03. vehicle component catalog covers all 29 exterior & interior parts with bilingual specs and quizzes', () => {
+  assert.equal(VEHICLE_COMPONENTS.length, 29);
+  assert.equal(EXTERIOR_COMPONENT_IDS.length, 16);
+  assert.equal(INTERIOR_COMPONENT_IDS.length, 13);
+  const ids = new Set(VEHICLE_COMPONENTS.map((c) => c.id));
+  assert.equal(ids.size, 29);
+
+  for (const cat of ['exterior', 'cabin', 'seating', 'visibility', 'storage', 'comfort'] as const) {
+    assert.ok(VEHICLE_CATEGORY_LABELS[cat].bn.length > 0);
+    assert.ok(VEHICLE_CATEGORY_LABELS[cat].en.length > 0);
+    assert.ok(getVehicleComponentsByCategory(cat).length >= 2);
+  }
+
+  for (const comp of VEHICLE_COMPONENTS) {
+    assert.ok(comp.name.bn.length > 2 && comp.name.en.length > 2);
+    assert.ok(comp.description.bn.length > 5 && comp.description.en.length > 5);
+    assert.ok(comp.purpose.bn.length > 5 && comp.purpose.en.length > 5);
+    assert.ok(comp.passengerTip.bn.length > 5 && comp.passengerTip.en.length > 5);
+    assert.match(comp.relatedSkillId, /^U4-S(0[1-9]|10)$/);
+    assert.ok(comp.quickQuestion.options.some((o) => o.isCorrect));
+    assert.ok(comp.quickQuestion.options.some((o) => !o.isCorrect));
+  }
+});
+
+test('M5-04. U4-S01 rejects missing or duplicate stages on completion validation', () => {
+  const missingStage = makeCompletedU4S01Progress({ partialStages: 8 });
+  const resMissing = validateCourseCompletion(missingStage);
+  assert.equal(resMissing.valid, false);
+  assert.ok(resMissing.errors.length > 0);
+
+  const dupStage = makeCompletedU4S01Progress({ partialStages: 9 });
+  dupStage.completedStages = [...dupStage.completedStages, 'introduction'];
+  const resDup = validateCourseCompletion(dupStage);
+  assert.equal(resDup.valid, false);
+});
+
+test('M5-05. U4-S01 rejects unknown stage IDs or invalid skill IDs', () => {
+  const badStage = makeCompletedU4S01Progress();
+  badStage.completedStages = [
+    ...badStage.completedStages.slice(0, 9),
+    'bogus_stage' as SkillLearningProgress['currentStage'],
+  ];
+  assert.equal(validateCourseCompletion(badStage).valid, false);
+
+  const wrongSkill = makeCompletedU4S01Progress();
+  wrongSkill.skillId = 'U4-S99';
+  assert.equal(validateCourseCompletion(wrongSkill).valid, false);
+});
+
+test('M5-06. U4-S01 rejects invalid guided practice or challenge option IDs', () => {
+  const badGp = makeCompletedU4S01Progress();
+  badGp.guidedPracticeAnswers.u4_gp_1 = 'fake_option';
+  assert.equal(validateCourseCompletion(badGp).valid, false);
+
+  const badChallenge = makeCompletedU4S01Progress();
+  badChallenge.challengeQuestionId = 'fake_challenge_opt';
+  assert.equal(validateCourseCompletion(badChallenge).valid, false);
+});
+
+test('M5-07. U4-S01 rejects incomplete mastery answers or invalid adaptive test IDs', () => {
+  const incompleteMastery = makeCompletedU4S01Progress();
+  delete incompleteMastery.masteryAnswers.u4_m_q6;
+  assert.equal(validateCourseCompletion(incompleteMastery).valid, false);
+
+  const badAdaptive = makeCompletedU4S01Progress();
+  badAdaptive.adaptiveAnswerId = 'not_an_adaptive_option';
+  assert.equal(validateCourseCompletion(badAdaptive).valid, false);
+});
+
+test('M5-08. U4-S01 rejects completion when carExplorationEvidence is missing', () => {
+  const noCarEv = makeCompletedU4S01Progress({ omitCarEvidence: true });
+  const res = validateCourseCompletion(noCarEv);
+  assert.equal(res.valid, false);
+  assert.ok(res.errors.some((e) => e.toLowerCase().includes('3d vehicle')));
+});
+
+test('M5-09. duplicate clicks on the same component do NOT satisfy 3 distinct exterior or 3 distinct interior parts', () => {
+  let ev = createInitialCarExplorationEvidence();
+  ev = recordCarViewMode(ev, 'interior');
+  ev = recordCarViewMode(ev, 'cutaway');
+  ev = recordCarCameraAction(ev, 'zoom_in');
+  for (let i = 0; i < 6; i += 1) {
+    ev = recordCarComponentInspection(ev, 'bonnet');
+    ev = recordCarComponentInspection(ev, 'driver_seat');
+  }
+  const check = validateCarExplorationEvidence(ev);
+  assert.equal(check.valid, false);
+  assert.equal(check.exteriorCount, 1);
+  assert.equal(check.interiorCount, 1);
+});
+
+test('M5-10. visiting only exterior and interior without cutaway fails validation', () => {
+  let ev = makeValidCarExplorationEvidence();
+  ev = { ...ev, viewedModes: ['exterior', 'interior'] };
+  const check = validateCarExplorationEvidence(ev);
+  assert.equal(check.valid, false);
+  assert.ok(check.errors.some((e) => e.includes('cutaway')));
+});
+
+test('M5-11. missing camera control actions fails validation', () => {
+  let ev = makeValidCarExplorationEvidence();
+  ev = { ...ev, cameraActions: [] };
+  const check = validateCarExplorationEvidence(ev);
+  assert.equal(check.valid, false);
+  assert.equal(check.hasCameraAction, false);
+});
+
+test('M5-12. invalid component IDs and invalid view modes are safely ignored by trackers', () => {
+  let ev = createInitialCarExplorationEvidence();
+  ev = recordCarComponentInspection(ev, 'flux_capacitor');
+  ev = recordCarViewMode(ev, 'x_ray_hack' as 'exterior');
+  ev = recordCarCameraAction(ev, 'teleport_moon');
+  assert.equal(ev.inspectedExteriorIds.length, 0);
+  assert.equal(ev.inspectedInteriorIds.length, 0);
+  assert.deepEqual(ev.viewedModes, ['exterior']);
+  assert.deepEqual(ev.cameraActions, []);
+});
+
+test('M5-13. valid U4-S01 completion awards 160 XP once, unlocks achievement, computes mastery score, and replay is idempotent', () => {
+  const p = createDefaultGuestProfile();
+  const completed = makeCompletedU4S01Progress();
+  const first = completeSkillLearningPath(p, completed);
+  assert.equal(first.status, 'first_completion');
+  assert.equal(first.xpNewlyAwarded, U4_S01_XP_REWARD);
+  assert.equal(first.profile.xp, U4_S01_XP_REWARD);
+  assert.equal(first.recomputedMasteryScore, 100);
+  assert.ok(first.profile.unlockedAchievementIds.includes('skill_u4_s01_master'));
+  assert.equal(first.profile.skillScores.practicalIq, 100);
+
+  const replay = completeSkillLearningPath(first.profile, first.profile.skillLearningProgress[U4_S01_SKILL_ID]);
+  assert.equal(replay.status, 'already_awarded');
+  assert.equal(replay.xpNewlyAwarded, 0);
+  assert.equal(replay.profile.xp, U4_S01_XP_REWARD);
+
+  // Mixed mastery check
+  const course = getCourseDefinition(U4_S01_SKILL_ID)!;
+  const mixed = makeCompletedU4S01Progress({ allMasteryCorrect: false, adaptiveCorrect: false });
+  assert.equal(computeCourseMasteryScore(course, mixed), 43);
+});
+
+test('M5-14. persistence round-trips completed U4-S01 and carExplorationEvidence through migrateAndValidateProfile', () => {
+  const p = createDefaultGuestProfile();
+  const done = completeSkillLearningPath(p, makeCompletedU4S01Progress()).profile;
+  const reloaded = migrateAndValidateProfile(JSON.stringify(done));
+  const savedU4 = reloaded.profile.skillLearningProgress[U4_S01_SKILL_ID];
+  assert.ok(savedU4);
+  assert.equal(countValidCompletedStages(savedU4), 10);
+  assert.ok(savedU4.carExplorationEvidence);
+  assert.equal(validateCarExplorationEvidence(savedU4.carExplorationEvidence).valid, true);
+  assert.equal(reloaded.profile.xp, U4_S01_XP_REWARD);
+});
+
+test('M5-15. sanitizeSkillLearningProgress strips invalid carExplorationEvidence fields and blocks unverified Stage 5->6 jump', () => {
+  const course = getCourseDefinition(U4_S01_SKILL_ID)!;
+  const sanitized = sanitizeSkillLearningProgress(U4_S01_SKILL_ID, {
+    skillId: U4_S01_SKILL_ID,
+    currentStage: 'challenge',
+    completedStages: [
+      'introduction',
+      'visual_learning',
+      'concepts',
+      'guided_practice',
+      'ai_simulation',
+    ],
+    guidedPracticeAnswers: {
+      u4_gp_1: 'u4_gp1_glovebox',
+      u4_gp_2: 'u4_gp2_mirror_win',
+      u4_gp_3: 'u4_gp3_boot_console',
+      u4_gp_4: 'u4_gp4_belt_inside',
+    },
+    simulationChoiceId: 'u4_sim_rhd_scan',
+    carExplorationEvidence: {
+      viewedModes: ['exterior', 'invalid_mode'],
+      inspectedExteriorIds: ['bonnet', 'bonnet', 'steering_wheel'], // duplicate + wrong zone
+      inspectedInteriorIds: ['driver_seat', 'not_a_part'],
+      cameraActions: ['hack_cam'],
+    },
+  });
+  assert.ok(sanitized !== null);
+  assert.ok(sanitized.carExplorationEvidence);
+  assert.deepEqual(sanitized.carExplorationEvidence.viewedModes, ['exterior']);
+  assert.deepEqual(sanitized.carExplorationEvidence.inspectedExteriorIds, ['bonnet']);
+  assert.deepEqual(sanitized.carExplorationEvidence.inspectedInteriorIds, ['driver_seat']);
+  assert.deepEqual(sanitized.carExplorationEvidence.cameraActions, []);
+  assert.equal(sanitized.completedStages.includes('ai_simulation'), false);
+  assert.equal(getMaxReachableStageIndex(course, sanitized.completedStages), 4);
+  assert.equal(sanitized.currentStage, 'ai_simulation');
+});
+
+test('M5-16. computeCarCameraPreset returns valid finite camera framing for desktop and mobile across all 3 view modes', () => {
+  for (const mode of ['exterior', 'interior', 'cutaway'] as const) {
+    for (const aspect of [1.6, 0.55]) {
+      const preset = computeCarCameraPreset(mode, aspect);
+      assert.ok(Number.isFinite(preset.theta));
+      assert.ok(Number.isFinite(preset.phi) && preset.phi > 0);
+      assert.ok(Number.isFinite(preset.distance) && preset.distance >= preset.minDistance && preset.distance <= preset.maxDistance);
+      assert.ok(preset.target.every((n) => Number.isFinite(n)));
+      assert.ok(preset.fov >= 35 && preset.fov <= 75);
+    }
+  }
+});
+
+test('M5-17. applyCarCutawayVisibility hides roof, pillars, outer doors, and side glass in cutaway while keeping cabin visible', () => {
+  const rig = buildProceduralPassengerSedan();
+  applyCarCutawayVisibility(rig.visibilityGroups, 'exterior');
+  assert.equal(rig.visibilityGroups.roofAndPillars.visible, true);
+  assert.equal(rig.visibilityGroups.outerDoorSkins.visible, true);
+  assert.equal(rig.visibilityGroups.sideWindowGlass.visible, true);
+  assert.equal(rig.visibilityGroups.interiorCabin.visible, true);
+
+  applyCarCutawayVisibility(rig.visibilityGroups, 'cutaway');
+  assert.equal(rig.visibilityGroups.roofAndPillars.visible, false);
+  assert.equal(rig.visibilityGroups.outerDoorSkins.visible, false);
+  assert.equal(rig.visibilityGroups.sideWindowGlass.visible, false);
+  assert.equal(rig.visibilityGroups.interiorCabin.visible, true);
+  assert.equal(rig.visibilityGroups.exteriorShell.visible, true);
+
+  applyCarCutawayVisibility(rig.visibilityGroups, 'interior');
+  assert.equal(rig.visibilityGroups.roofAndPillars.visible, true);
+  assert.equal(rig.visibilityGroups.interiorCabin.visible, true);
+
+  const scene = new THREE.Scene();
+  scene.add(rig.root);
+  disposeSceneResources(scene);
+  rig.disposeHelpers();
+});
+
+test('M5-18. safety boundaries enforce passenger-only education without driving lessons, mechanical repairs, or unsafe missions', () => {
+  const course = getCourseDefinition(U4_S01_SKILL_ID)!;
+  assert.ok(REPRESENTATIVE_VEHICLE_INFO.modelVariationDisclaimer.en.toLowerCase().includes('not driving instruction'));
+  assert.ok(course.realMission.description.en.toLowerCase().includes('parked car'));
+  assert.ok(course.realMission.safetyNotice.en.toLowerCase().includes('never enter unfamiliar vehicles'));
+  assert.ok(course.realMission.safetyNotice.en.toLowerCase().includes('touch driver controls'));
+  assert.equal(U4_S01_GUIDED_EXERCISES.length, 4);
+  assert.equal(U4_S01_MASTERY_QUESTIONS.length, 6);
+  assert.ok(U4_S01_CHALLENGE.options.some((o) => o.isBest));
+  assert.ok(U4_S01_ADAPTIVE_SCENARIO.options.some((o) => o.isCorrect));
+});
+
+test('M5-19. vehicle lookup helpers resolve valid/invalid IDs, zones, and categories accurately', () => {
+  assert.equal(getVehicleComponentById('steering_wheel')?.zone, 'interior');
+  assert.equal(getVehicleComponentById('front_grille')?.zone, 'exterior');
+  assert.equal(getVehicleComponentById(null), null);
+  assert.equal(getVehicleComponentById('nonexistent'), null);
+  assert.equal(getVehicleComponentsByZone('exterior').length, 16);
+  assert.equal(getVehicleComponentsByZone('interior').length, 13);
+  assert.ok(getVehicleComponentsByCategory('seating').some((c) => c.id === 'driver_seat'));
+  assert.ok(getVehicleComponentsByCategory('storage').some((c) => c.id === 'glove_compartment'));
+});
+
+test('M5-20. 3D procedural sedan model exposes selectable meshes for every catalog component and RHD coordinates match spec', () => {
+  const rig = buildProceduralPassengerSedan();
+  assert.ok(rig.interactables.length >= 29);
+
+  for (const spec of VEHICLE_COMPONENTS) {
+    const meshes = rig.meshesByComponent.get(spec.id);
+    assert.ok(meshes && meshes.length > 0, `Missing 3D mesh for component ${spec.id}`);
+    for (const mesh of meshes) {
+      assert.equal(mesh.userData.componentId, spec.id);
+    }
+  }
+
+  // Verify RHD spatial accuracy: steering wheel & driver seat on +X (right), glovebox & front passenger seat on -X (left)
+  const steeringMeshes = rig.meshesByComponent.get('steering_wheel')!;
+  const gloveMeshes = rig.meshesByComponent.get('glove_compartment')!;
+  assert.ok(steeringMeshes.every((m) => m.position.x > 0.2), 'RHD steering wheel should sit on +X right side');
+  assert.ok(gloveMeshes.every((m) => m.position.x < -0.2), 'RHD glovebox should sit on -X left passenger side');
+
+  const scene = new THREE.Scene();
+  scene.add(rig.root);
+  disposeSceneResources(scene);
+  rig.disposeHelpers();
+});
+
+test('M5-21. resolveCarViewportRenderMode selects accessible 2D fallback cleanly when WebGL is unavailable', () => {
+  assert.equal(resolveCarViewportRenderMode(true), 'webgl');
+  assert.equal(resolveCarViewportRenderMode(false), 'fallback_2d');
+});
+
+test('M5-22. scene cleanup and resource disposal helpers invoke all disposables and listener removers cleanly', () => {
+  let disposed = 0;
+  let removed = 0;
+  const mockDisposable = { dispose: () => { disposed += 1; } };
+  const mockRemover = () => { removed += 1; };
+
+  const stats = cleanupTrackedResources(
+    [mockDisposable, mockDisposable, mockDisposable],
+    [mockRemover, mockRemover],
+  );
+  assert.equal(stats.disposedCount, 3);
+  assert.equal(stats.listenersRemoved, 2);
+  assert.equal(disposed, 3);
+  assert.equal(removed, 2);
+});
+
 
 

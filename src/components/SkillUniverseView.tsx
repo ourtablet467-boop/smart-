@@ -64,8 +64,8 @@ export function SkillUniverseView({
         </div>
       </section>
 
-      {/* Featured Complete 10-Stage Courses from Registry (U1-S04, U5-S01 & U3-S06) */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* Featured Complete 10-Stage Courses from Registry (U1-S04, U5-S01, U3-S06 & U4-S01) */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {getRegisteredCourses().map((course) => {
           const doneCount = countValidCompletedStages(profile.skillLearningProgress?.[course.skillId]);
           const isPractical = course.domain === 'practical';

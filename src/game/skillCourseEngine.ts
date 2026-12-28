@@ -5,6 +5,10 @@ import {
   sanitizeVoicePracticeEvidence,
   validateVoiceRecordingEvidence,
 } from './voiceLabEngine';
+import {
+  sanitizeCarExplorationEvidence,
+  validateCarExplorationEvidence,
+} from './carLabEngine';
 
 export function createInitialCourseProgress(
   skillId: string,
@@ -121,6 +125,9 @@ export function isCourseStageRequirementMet(
       if (course.simulationType === 'voice_lab_sim') {
         const minSec = course.minRecordingDurationSec ?? MIN_VALID_RECORDING_SECONDS;
         return validateVoiceRecordingEvidence(progress.voicePracticeEvidence, minSec).valid;
+      }
+      if (course.simulationType === 'car_3d_sim') {
+        return validateCarExplorationEvidence(progress.carExplorationEvidence).valid;
       }
       return true;
     }
@@ -244,6 +251,12 @@ export function validateCourseCompletion(progress: SkillLearningProgress): Cours
       errors.push(...voiceCheck.errors);
     }
   }
+  if (course.simulationType === 'car_3d_sim') {
+    const carCheck = validateCarExplorationEvidence(progress.carExplorationEvidence);
+    if (!carCheck.valid) {
+      errors.push(...carCheck.errors);
+    }
+  }
   if (!hasValidChallengeChoice(course, progress.challengeQuestionId)) {
     errors.push('Challenge choice is missing or invalid.');
   }
@@ -338,6 +351,7 @@ export function sanitizeSkillLearningProgress(
         ).slice(0, 40)
       : [],
     voicePracticeEvidence: sanitizeVoicePracticeEvidence(raw.voicePracticeEvidence),
+    carExplorationEvidence: sanitizeCarExplorationEvidence(raw.carExplorationEvidence),
     masteryScore: null,
     xpAwarded: typeof raw.xpAwarded === 'number' && Number.isFinite(raw.xpAwarded) ? Math.max(0, raw.xpAwarded) : 0,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),

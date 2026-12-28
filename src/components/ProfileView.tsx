@@ -163,14 +163,14 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Registered 10-Stage Skill Learning Courses Progress (U1-S04 & U5-S01) */}
+      {/* Registered 10-Stage Skill Learning Courses Progress (U1-S04, U5-S01, U3-S06 & U4-S01) */}
       <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6 space-y-4">
         <h2 className="text-lg font-bold text-white">
           {language === 'bn'
             ? 'স্কিল লার্নিং প্লেয়ার অগ্রগতি'
             : 'Skill Learning Player Progress'}
         </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {getRegisteredCourses().map((course) => {
             const prog = profile.skillLearningProgress?.[course.skillId];
             const completedStages = countValidCompletedStages(prog);
