@@ -265,8 +265,8 @@ export function HomeView({
                   ? 'স্মার্ট রুম আলফা: বিশ্ববিদ্যালয় সেমিনার'
                   : 'Smart Room Alpha: University Seminar'
                 : language === 'bn'
-                  ? 'U1-S04 ১০-ধাপের প্রশ্ন ও ফলো-আপ কোর্স'
-                  : 'U1-S04 10-Stage Questioning Course'}
+                  ? 'U1-S04 ও U5-S01 (৩ডি ট্যাপ ল্যাব)'
+                  : 'U1-S04 & U5-S01 (3D Tap Lab)'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {shopCompleted
@@ -274,8 +274,8 @@ export function HomeView({
                   ? '৩ জন ভিন্ন অংশগ্রহণকারীর সাথে ৩ডি সেমিনারে অংশ নিন ও ৬-মাত্রার মূল্যায়ন পান।'
                   : 'Join 3 distinct seated NPCs in an interactive 3D seminar with 6-dimension assessment.'
                 : language === 'bn'
-                  ? 'সংলাপের মানচিত্র, ধারণা ও সিমুলেশনসহ প্রশ্ন করার দক্ষতা ধাপে ধাপে আয়ত্ত করুন।'
-                  : 'Build questioning mastery step by step with an interactive conversation map and simulation.'}
+                  ? 'প্রশ্ন করার ১০-ধাপের কোর্স এবং ৩ডি ওয়াশবেসিনে ট্যাপ ও পানির কল চেনার প্রথম ব্যবহারিক ল্যাব চালু হয়েছে।'
+                  : 'Explore the 10-stage Questioning course and our first Practical Intelligence 3D Tap Lab.'}
             </p>
           </div>
           <button

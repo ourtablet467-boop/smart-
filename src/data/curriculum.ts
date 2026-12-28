@@ -216,7 +216,7 @@ export const INTELLIGENCE_UNIVERSES: IntelligenceUniverse[] = [
       bn: 'কল, সুইচ, রান্নাঘরের সরঞ্জাম এবং নিরাপদ গৃহস্থালি ব্যবস্থাপনা।',
       en: 'Taps, switches, appliances, plumbing awareness, and safe household maintenance.',
     },
-    status: 'planned',
+    status: 'in_development',
     availableModes: ['explore_3d', 'real_world_missions'],
     accentHex: '#0EA5E9',
   },
@@ -358,7 +358,7 @@ const RAW_SKILLS_BY_UNIVERSE: Record<string, { domain: IntelligenceDomain; modes
     domain: 'practical',
     modes: ['explore_3d', 'real_world_missions'],
     items: [
-      ['U5-S01', 'Tap & Faucet Systems', 'ট্যাপ ও পানির কল ব্যবস্থা', 'Recognizing lever, twist, and sensor taps safely.'],
+      ['U5-S01', 'Tap & Faucet Systems', 'ট্যাপ ও পানির কল ব্যবস্থা', 'Recognizing lever, twist, and sensor taps safely.', 'available'],
       ['U5-S02', 'Shower & Mixer Systems', 'শাওয়ার ও মিক্সার ব্যবস্থা', 'Identifying hot/cold mixer direction before turning water on.'],
       ['U5-S03', 'Toilet Types & Operation', 'টয়লেটের ধরন ও ব্যবহার', 'Proper hygienic use of standard and Western toilets.'],
       ['U5-S04', 'Flush & Bidet Systems', 'ফ্লাশ ও বিডেট ব্যবস্থা', 'Dual-flush buttons and handheld sprayer operation.'],
@@ -466,7 +466,7 @@ export const SKILLS: Skill[] = INTELLIGENCE_UNIVERSES.flatMap((universe) => {
     languages: ['bn', 'en'],
     learningModes: def.modes,
     recommendedStages:
-      id === 'U1-S04'
+      id === 'U1-S04' || id === 'U5-S01'
         ? [
             'introduction',
             'visual_learning',
@@ -558,6 +558,18 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
     criteriaNote: {
       bn: 'U1-S04 এর ১০টি ধাপ সম্পন্ন করলে',
       en: 'Complete all 10 stages of U1-S04',
+    },
+  },
+  {
+    id: 'skill_u5_s01_master',
+    title: { bn: 'ট্যাপ ও কল পর্যবেক্ষণ দক্ষ', en: 'Tap Systems Lab Complete' },
+    description: {
+      bn: 'U5-S01 এর ৩ডি ট্যাপ ল্যাব ও সম্পূর্ণ ১০-ধাপের কোর্স সম্পন্ন করেছেন।',
+      en: 'Completed the 3D Tap Exploration Lab and all 10 stages of U5-S01.',
+    },
+    criteriaNote: {
+      bn: 'U5-S01 এর ১০টি ধাপ সম্পন্ন করলে',
+      en: 'Complete all 10 stages of U5-S01',
     },
   },
 ];

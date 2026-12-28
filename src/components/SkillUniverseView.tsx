@@ -1,5 +1,6 @@
 import { ArrowRight, BookOpen, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { getCourseDefinition, getRegisteredCourses } from '../data/courseRegistry';
 import {
   INTELLIGENCE_UNIVERSES,
   LEARNING_MODES,
@@ -7,7 +8,7 @@ import {
   SKILLS,
 } from '../data/curriculum';
 import { translations } from '../data/translations';
-import { U1_S04_SKILL_ID } from '../data/u1s04LearningContent';
+import { countValidCompletedStages } from '../game/skillCourseEngine';
 import type { FeatureStatus, Language, Skill, UserProfile } from '../types/domain';
 
 interface SkillUniverseViewProps {
@@ -63,44 +64,58 @@ export function SkillUniverseView({
         </div>
       </section>
 
-      {/* Featured Complete 10-Stage Skill Learning Player (U1-S04) */}
-      {(() => {
-        const u1s04Progress = profile.skillLearningProgress?.[U1_S04_SKILL_ID];
-        const doneCount = u1s04Progress ? new Set(u1s04Progress.completedStages).size : 0;
-        return (
-          <section className="rounded-xl border border-violet-500/60 bg-gradient-to-br from-[#131C3A] to-[#0F1629] p-5 sm:p-6">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      {/* Featured Complete 10-Stage Courses from Registry (U1-S04 & U5-S01) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {getRegisteredCourses().map((course) => {
+          const doneCount = countValidCompletedStages(profile.skillLearningProgress?.[course.skillId]);
+          const isPractical = course.domain === 'practical';
+          return (
+            <div
+              key={course.skillId}
+              className={`flex flex-col justify-between gap-4 rounded-xl border p-5 sm:p-6 ${
+                isPractical
+                  ? 'border-sky-500/60 bg-gradient-to-br from-[#0F223A] to-[#0F1629]'
+                  : 'border-violet-500/60 bg-gradient-to-br from-[#131C3A] to-[#0F1629]'
+              }`}
+            >
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                   <span className="inline-flex items-center gap-1 text-emerald-400">
                     <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t.status.available} · U1-S04</span>
+                    <span>
+                      {t.status.available} · {course.skillId}
+                    </span>
                   </span>
-                  <span className="font-mono text-violet-300 tabular-nums">{doneCount}/10</span>
+                  <span
+                    className={`font-mono tabular-nums ${
+                      isPractical ? 'text-sky-300' : 'text-violet-300'
+                    }`}
+                  >
+                    {doneCount}/{course.orderedStages.length}
+                  </span>
+                  <span className="text-slate-400">· {t.domains[course.domain]}</span>
                 </div>
-                <h2 className="mt-1 text-lg font-bold text-white">
-                  {language === 'bn'
-                    ? '১০-ধাপের পূর্ণ স্কিল লার্নিং প্লেয়ার: প্রশ্ন ও ফলো-আপ কৌশল'
-                    : '10-Stage Skill Learning Player: Questioning & Follow-up Techniques'}
-                </h2>
-                <p className="mt-1 max-w-2xl text-xs text-slate-300 sm:text-sm">
-                  {language === 'bn'
-                    ? 'ইন্টারেক্টিভ কনভারসেশন ম্যাপ, ৭টি মূল ধারণা, অনুশীলন, সিমুলেশন, মাস্টারি টেস্ট এবং স্মার্ট রুম সংযোগসহ প্রথম সম্পূর্ণ কোর্স।'
-                    : 'First complete 10-stage curriculum module with an interactive conversation map, guided practice, simulation, mastery check, reflection, and Smart Room bridge.'}
+                <h2 className="mt-1.5 text-lg font-bold text-white">{course.title[language]}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                  {course.shortDescription[language]}
                 </p>
               </div>
               <button
                 type="button"
-                data-testid="open-u1s04-player-btn"
-                onClick={() => onOpenSkillPlayer(U1_S04_SKILL_ID)}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+                data-testid={`open-${course.skillId.toLowerCase().replace('-', '')}-player-btn`}
+                onClick={() => onOpenSkillPlayer(course.skillId)}
+                className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-colors ${
+                  isPractical
+                    ? 'bg-sky-600 hover:bg-sky-500'
+                    : 'bg-violet-600 hover:bg-violet-500'
+                }`}
               >
                 <span>
-                  {doneCount > 0 && doneCount < 10
+                  {doneCount > 0 && doneCount < course.orderedStages.length
                     ? language === 'bn'
                       ? 'কোর্স চালিয়ে যান'
                       : 'Resume Learning'
-                    : doneCount >= 10
+                    : doneCount >= course.orderedStages.length
                       ? language === 'bn'
                         ? 'কোর্স পর্যালোচনা'
                         : 'Review Course'
@@ -111,9 +126,9 @@ export function SkillUniverseView({
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-          </section>
-        );
-      })()}
+          );
+        })}
+      </section>
 
       {/* Ten Intelligence Universes Grid */}
       <section>
@@ -231,9 +246,9 @@ export function SkillUniverseView({
                   <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
                     <span>{t.domains[skill.domain]}</span>
                     <span className="flex items-center gap-2 tabular-nums">
-                      {skill.id === U1_S04_SKILL_ID && (
+                      {getCourseDefinition(skill.id) && (
                         <span className="font-mono font-semibold text-violet-300">
-                          {new Set(profile.skillLearningProgress?.[U1_S04_SKILL_ID]?.completedStages ?? []).size}/10
+                          {countValidCompletedStages(profile.skillLearningProgress?.[skill.id])}/10
                         </span>
                       )}
                       {mastery && mastery.bestScore !== null && (
@@ -339,12 +354,13 @@ export function SkillUniverseView({
               >
                 {t.skills.skillDetailsClose}
               </button>
-              {inspectedSkill.id === U1_S04_SKILL_ID && (
+              {getCourseDefinition(inspectedSkill.id) && (
                 <button
                   type="button"
                   onClick={() => {
+                    const targetId = inspectedSkill.id;
                     setInspectedSkill(null);
-                    onOpenSkillPlayer(U1_S04_SKILL_ID);
+                    onOpenSkillPlayer(targetId);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
                 >

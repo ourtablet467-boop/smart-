@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AITrainingView } from './components/AITrainingView';
 import { AppShell } from './components/AppShell';
 import { ExploreWorldView } from './components/ExploreWorldView';
@@ -8,8 +8,8 @@ import { ProfileView } from './components/ProfileView';
 import { SkillLearningPlayer } from './components/SkillLearningPlayer';
 import { SkillUniverseView } from './components/SkillUniverseView';
 import { SmartRoomModal } from './components/SmartRoomModal';
+import { getCourseDefinition } from './data/courseRegistry';
 import { SMART_ROOM_SEMINAR_META } from './data/smartRoomScenario';
-import { U1_S04_SKILL_ID, U1_S04_XP_REWARD } from './data/u1s04LearningContent';
 import {
   completeSkillLearningPath,
   completeSmartRoomAndAwardXp,
@@ -23,6 +23,7 @@ import {
 import type {
   ActiveShopSession,
   AppSection,
+  CompletionAwardResult,
   Language,
   MissionAttempt,
   SkillLearningProgress,
@@ -40,6 +41,8 @@ function getInitialSection(): AppSection {
 export default function App() {
   const [bootMeta] = useState(() => loadGuestProfileWithMeta());
   const [profile, setProfile] = useState<UserProfile>(bootMeta.profile);
+  const profileRef = useRef<UserProfile>(bootMeta.profile);
+  profileRef.current = profile;
   const [storageWarning, setStorageWarning] = useState<string | null>(bootMeta.warning);
   const [activeSection, setActiveSection] = useState<AppSection>(() => getInitialSection());
   const [smartRoomOpen, setSmartRoomOpen] = useState(false);
@@ -110,49 +113,71 @@ export default function App() {
   }, []);
 
   const handleCompleteSmartRoom = useCallback(
-    (finalizedAttempt: SmartRoomAttempt): { xpNewlyAwarded: number } => {
-      let awarded = 0;
-      setProfile((prev) => {
+    (finalizedAttempt: SmartRoomAttempt): CompletionAwardResult => {
+      try {
         const res = completeSmartRoomAndAwardXp(
-          prev,
+          profileRef.current,
           finalizedAttempt,
           SMART_ROOM_SEMINAR_META.xpReward,
           SMART_ROOM_SEMINAR_META.skillIds,
         );
-        awarded = res.xpNewlyAwarded;
-        return res.profile;
-      });
-      return { xpNewlyAwarded: awarded };
+        profileRef.current = res.profile;
+        setProfile(res.profile);
+        return {
+          xpNewlyAwarded: res.xpNewlyAwarded,
+          status: res.status,
+        };
+      } catch (err) {
+        return {
+          xpNewlyAwarded: 0,
+          status: 'failed',
+          error: err instanceof Error ? err.message : 'Smart Room validation failed.',
+        };
+      }
     },
     [],
   );
 
   const handleSaveSkillProgress = useCallback((progress: SkillLearningProgress) => {
-    setProfile((prev) => ({
-      ...prev,
-      skillLearningProgress: {
-        ...prev.skillLearningProgress,
-        [progress.skillId]: progress,
-      },
-      updatedAt: new Date().toISOString(),
-    }));
+    setProfile((prev) => {
+      const next: UserProfile = {
+        ...prev,
+        skillLearningProgress: {
+          ...prev.skillLearningProgress,
+          [progress.skillId]: progress,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      profileRef.current = next;
+      return next;
+    });
   }, []);
 
   const handleCompleteSkill = useCallback(
-    (progress: SkillLearningProgress): { xpNewlyAwarded: number } => {
-      let awarded = 0;
-      setProfile((prev) => {
-        const res = completeSkillLearningPath(prev, progress, U1_S04_XP_REWARD);
-        awarded = res.xpNewlyAwarded;
-        return res.profile;
-      });
-      return { xpNewlyAwarded: awarded };
+    (progress: SkillLearningProgress): CompletionAwardResult => {
+      try {
+        const res = completeSkillLearningPath(profileRef.current, progress);
+        profileRef.current = res.profile;
+        setProfile(res.profile);
+        return {
+          xpNewlyAwarded: res.xpNewlyAwarded,
+          status: res.status,
+          recomputedMasteryScore: res.recomputedMasteryScore,
+        };
+      } catch (err) {
+        return {
+          xpNewlyAwarded: 0,
+          status: 'failed',
+          error: err instanceof Error ? err.message : 'Skill completion validation failed.',
+        };
+      }
     },
     [],
   );
 
   const handleResetProfile = useCallback(() => {
     const fresh = resetGuestProfile();
+    profileRef.current = fresh;
     setProfile(fresh);
     setStorageWarning(null);
   }, []);
@@ -254,11 +279,12 @@ export default function App() {
         />
       )}
 
-      {/* Full-screen 10-Stage U1-S04 Skill Learning Player Overlay */}
-      {activeSkillPlayerId === U1_S04_SKILL_ID && (
+      {/* Full-screen Reusable 10-Stage Skill Learning Player Overlay */}
+      {activeSkillPlayerId && getCourseDefinition(activeSkillPlayerId) && (
         <SkillLearningPlayer
+          courseId={activeSkillPlayerId}
           language={profile.language}
-          initialProgress={profile.skillLearningProgress?.[U1_S04_SKILL_ID]}
+          initialProgress={profile.skillLearningProgress?.[activeSkillPlayerId]}
           aiConfigured={aiStatus.configured}
           onSaveProgress={handleSaveSkillProgress}
           onCompleteSkill={handleCompleteSkill}

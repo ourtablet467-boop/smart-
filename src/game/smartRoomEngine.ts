@@ -79,17 +79,58 @@ export function hasValidSeminarReflections(answers: Record<string, string>): boo
   });
 }
 
+export const REQUIRED_SMART_ROOM_NPCS: SmartRoomNpcId[] = [
+  'moderator',
+  'participant_a',
+  'participant_b',
+];
+
+export const VALID_SMART_ROOM_NPC_SET = new Set<SmartRoomNpcId>(REQUIRED_SMART_ROOM_NPCS);
+
+export function getUniqueObservedNpcs(visitedNpcIds: unknown): SmartRoomNpcId[] {
+  if (!Array.isArray(visitedNpcIds)) return [];
+  const seen = new Set<SmartRoomNpcId>();
+  const unique: SmartRoomNpcId[] = [];
+  for (const id of visitedNpcIds) {
+    if (typeof id === 'string' && VALID_SMART_ROOM_NPC_SET.has(id as SmartRoomNpcId)) {
+      const npcId = id as SmartRoomNpcId;
+      if (!seen.has(npcId)) {
+        seen.add(npcId);
+        unique.push(npcId);
+      }
+    }
+  }
+  return unique;
+}
+
+export function hasObservedAllDistinctNpcs(attempt: SmartRoomAttempt): boolean {
+  const uniqueSet = new Set(getUniqueObservedNpcs(attempt.visitedNpcIds));
+  return REQUIRED_SMART_ROOM_NPCS.every((id) => uniqueSet.has(id));
+}
+
+export function isValidQuestionForNpc(npcId: SmartRoomNpcId, questionId: string): boolean {
+  const npc = SMART_ROOM_NPCS[npcId];
+  return Boolean(npc && npc.followUpResponses.some((r) => r.id === questionId));
+}
+
+export function hasValidAskedQuestions(attempt: SmartRoomAttempt): boolean {
+  const observedSet = new Set(getUniqueObservedNpcs(attempt.visitedNpcIds));
+  return attempt.askedQuestionIds.some((qid) =>
+    REQUIRED_SMART_ROOM_NPCS.some(
+      (npcId) => observedSet.has(npcId) && isValidQuestionForNpc(npcId, qid),
+    ),
+  );
+}
+
 export function deriveNextSmartRoomState(attempt: SmartRoomAttempt): SmartRoomState {
-  if (attempt.state === 'COMPLETED') return 'COMPLETED';
+  if (attempt.state === 'COMPLETED' && canCompleteSmartRoom(attempt)) return 'COMPLETED';
 
   const entered = hasSrEvent(attempt, 'ENTERED_ROOM');
-  const observedAll =
-    attempt.visitedNpcIds.includes('moderator') &&
-    attempt.visitedNpcIds.includes('participant_a') &&
-    attempt.visitedNpcIds.includes('participant_b');
+  const observedAll = hasObservedAllDistinctNpcs(attempt);
   const identifiedArgs = hasValidArgumentChecks(attempt.argumentChecks);
-  const askedQuestion = attempt.askedQuestionIds.length >= 1;
-  const presentedArg = isValidArgumentDraft(attempt.argumentDraft) && hasSrEvent(attempt, 'PRESENTED_ARGUMENT');
+  const askedQuestion = hasValidAskedQuestions(attempt);
+  const presentedArg =
+    isValidArgumentDraft(attempt.argumentDraft) && hasSrEvent(attempt, 'PRESENTED_ARGUMENT');
   const respondedCounter =
     typeof attempt.counterpointChoiceId === 'string' &&
     COUNTERPOINT_PROMPT.choices.some((c) => c.id === attempt.counterpointChoiceId);
@@ -99,11 +140,35 @@ export function deriveNextSmartRoomState(attempt: SmartRoomAttempt): SmartRoomSt
   const reflected = hasValidSeminarReflections(attempt.reflectionAnswers);
 
   let derived: SmartRoomState = 'ENTER_ROOM';
-  if (entered && observedAll && identifiedArgs && askedQuestion && presentedArg && respondedCounter && connected && reflected) {
+  if (
+    entered &&
+    observedAll &&
+    identifiedArgs &&
+    askedQuestion &&
+    presentedArg &&
+    respondedCounter &&
+    connected &&
+    reflected
+  ) {
     derived = 'COMPLETED';
-  } else if (entered && observedAll && identifiedArgs && askedQuestion && presentedArg && respondedCounter && connected) {
+  } else if (
+    entered &&
+    observedAll &&
+    identifiedArgs &&
+    askedQuestion &&
+    presentedArg &&
+    respondedCounter &&
+    connected
+  ) {
     derived = 'REFLECTION';
-  } else if (entered && observedAll && identifiedArgs && askedQuestion && presentedArg && respondedCounter) {
+  } else if (
+    entered &&
+    observedAll &&
+    identifiedArgs &&
+    askedQuestion &&
+    presentedArg &&
+    respondedCounter
+  ) {
     derived = 'CONNECT_PERSPECTIVES';
   } else if (entered && observedAll && identifiedArgs && askedQuestion && presentedArg) {
     derived = 'RESPOND_TO_COUNTERPOINT';
@@ -117,7 +182,7 @@ export function deriveNextSmartRoomState(attempt: SmartRoomAttempt): SmartRoomSt
     derived = 'OBSERVE_DISCUSSION';
   }
 
-  return STATE_ORDER[derived] >= STATE_ORDER[attempt.state] ? derived : attempt.state;
+  return derived;
 }
 
 export function enterSmartRoom(attempt: SmartRoomAttempt): SmartRoomAttempt {
@@ -135,13 +200,15 @@ export function selectAndObserveNpc(
   npcId: SmartRoomNpcId,
   lang: 'bn' | 'en',
 ): SmartRoomAttempt {
+  // Room entry MUST occur before NPC observations are recorded
+  if (!hasSrEvent(attempt, 'ENTERED_ROOM')) return attempt;
+  if (!VALID_SMART_ROOM_NPC_SET.has(npcId)) return attempt;
   const npc = SMART_ROOM_NPCS[npcId];
   if (!npc) return attempt;
 
-  const alreadyVisited = attempt.visitedNpcIds.includes(npcId);
-  const visitedNpcIds = alreadyVisited
-    ? attempt.visitedNpcIds
-    : [...attempt.visitedNpcIds, npcId];
+  const uniqueVisited = getUniqueObservedNpcs(attempt.visitedNpcIds);
+  const alreadyVisited = uniqueVisited.includes(npcId);
+  const visitedNpcIds = alreadyVisited ? uniqueVisited : [...uniqueVisited, npcId];
 
   const observeEventType: SmartRoomEventType =
     npcId === 'moderator'
@@ -186,6 +253,11 @@ export function submitSeminarArgumentChecks(
   attempt: SmartRoomAttempt,
   answers: Record<string, string>,
 ): SmartRoomAttempt {
+  // Require room entry AND all 3 distinct NPCs observed first
+  if (!hasSrEvent(attempt, 'ENTERED_ROOM') || !hasObservedAllDistinctNpcs(attempt)) {
+    return attempt;
+  }
+
   const sanitized: Record<string, string> = {};
   for (const q of SEMINAR_ARGUMENT_CHECKS) {
     const val = answers[q.id];
@@ -217,6 +289,15 @@ export function askSmartRoomDeterministicQuestion(
   questionId: string,
   lang: 'bn' | 'en',
 ): SmartRoomAttempt {
+  // Enforce room entry, valid NPC, prior observation of that NPC, and argument checks
+  if (!hasSrEvent(attempt, 'ENTERED_ROOM')) return attempt;
+  if (!VALID_SMART_ROOM_NPC_SET.has(npcId)) return attempt;
+  const uniqueVisited = getUniqueObservedNpcs(attempt.visitedNpcIds);
+  if (!uniqueVisited.includes(npcId)) return attempt;
+  if (!hasObservedAllDistinctNpcs(attempt) || !hasValidArgumentChecks(attempt.argumentChecks)) {
+    return attempt;
+  }
+
   const npc = SMART_ROOM_NPCS[npcId];
   if (!npc) return attempt;
   const item = npc.followUpResponses.find((r) => r.id === questionId);
@@ -230,9 +311,7 @@ export function askSmartRoomDeterministicQuestion(
   const updated: SmartRoomAttempt = {
     ...attempt,
     activeNpcId: npcId,
-    visitedNpcIds: attempt.visitedNpcIds.includes(npcId)
-      ? attempt.visitedNpcIds
-      : [...attempt.visitedNpcIds, npcId],
+    visitedNpcIds: uniqueVisited,
     askedQuestionIds: nextAsked,
     events: [
       ...attempt.events,
@@ -260,6 +339,11 @@ export function appendSmartRoomAiTurn(
   question: string,
   reply: string,
 ): SmartRoomAttempt {
+  if (!hasSrEvent(attempt, 'ENTERED_ROOM')) return attempt;
+  if (!VALID_SMART_ROOM_NPC_SET.has(npcId)) return attempt;
+  const uniqueVisited = getUniqueObservedNpcs(attempt.visitedNpcIds);
+  if (!uniqueVisited.includes(npcId)) return attempt;
+
   const now = new Date().toISOString();
   return {
     ...attempt,
@@ -278,6 +362,15 @@ export function submitSmartRoomArgument(
   draft: SmartRoomArgumentDraft,
   aiFeedbackText?: string,
 ): SmartRoomAttempt {
+  // Argument submission requires prior room entry, 3 distinct NPCs, argument checks & at least 1 valid question
+  if (
+    !hasSrEvent(attempt, 'ENTERED_ROOM') ||
+    !hasObservedAllDistinctNpcs(attempt) ||
+    !hasValidArgumentChecks(attempt.argumentChecks) ||
+    !hasValidAskedQuestions(attempt)
+  ) {
+    return attempt;
+  }
   if (!isValidArgumentDraft(draft)) return attempt;
   const cleaned: SmartRoomArgumentDraft = {
     mainPoint: draft.mainPoint.trim().slice(0, 350),
@@ -301,6 +394,13 @@ export function submitCounterpointResponse(
   attempt: SmartRoomAttempt,
   choiceId: string,
 ): SmartRoomAttempt {
+  // Counterpoint response requires a submitted valid argument
+  if (
+    !hasSrEvent(attempt, 'PRESENTED_ARGUMENT') ||
+    !isValidArgumentDraft(attempt.argumentDraft)
+  ) {
+    return attempt;
+  }
   if (!COUNTERPOINT_PROMPT.choices.some((c) => c.id === choiceId)) return attempt;
   const updated: SmartRoomAttempt = {
     ...attempt,
@@ -319,7 +419,13 @@ export function submitPerspectiveSynthesis(
   choiceId: string,
   note: string,
 ): SmartRoomAttempt {
+  // Perspective synthesis requires a valid counterpoint response
+  const hasCounterpoint =
+    typeof attempt.counterpointChoiceId === 'string' &&
+    COUNTERPOINT_PROMPT.choices.some((c) => c.id === attempt.counterpointChoiceId);
+  if (!hasCounterpoint) return attempt;
   if (!SYNTHESIS_OPTIONS.some((o) => o.id === choiceId)) return attempt;
+
   const updated: SmartRoomAttempt = {
     ...attempt,
     synthesisChoiceId: choiceId,
@@ -337,6 +443,12 @@ export function submitSmartRoomReflections(
   attempt: SmartRoomAttempt,
   answers: Record<string, string>,
 ): SmartRoomAttempt {
+  // Reflection requires completed perspective synthesis
+  const hasSynthesis =
+    typeof attempt.synthesisChoiceId === 'string' &&
+    SYNTHESIS_OPTIONS.some((o) => o.id === attempt.synthesisChoiceId);
+  if (!hasSynthesis) return attempt;
+
   const sanitized: Record<string, string> = {};
   for (const q of SEMINAR_REFLECTION_QUESTIONS) {
     const val = answers[q.id];
@@ -362,14 +474,23 @@ export function submitSmartRoomReflections(
 }
 
 export function canCompleteSmartRoom(attempt: SmartRoomAttempt): boolean {
+  if (!attempt || attempt.scenarioId !== SMART_ROOM_SEMINAR_ID) return false;
+  const hasCounterpoint =
+    typeof attempt.counterpointChoiceId === 'string' &&
+    COUNTERPOINT_PROMPT.choices.some((c) => c.id === attempt.counterpointChoiceId);
+  const hasSynthesis =
+    typeof attempt.synthesisChoiceId === 'string' &&
+    SYNTHESIS_OPTIONS.some((o) => o.id === attempt.synthesisChoiceId);
+
   return (
     hasSrEvent(attempt, 'ENTERED_ROOM') &&
-    attempt.visitedNpcIds.length >= 3 &&
+    hasObservedAllDistinctNpcs(attempt) &&
     hasValidArgumentChecks(attempt.argumentChecks) &&
-    attempt.askedQuestionIds.length >= 1 &&
+    hasValidAskedQuestions(attempt) &&
+    hasSrEvent(attempt, 'PRESENTED_ARGUMENT') &&
     isValidArgumentDraft(attempt.argumentDraft) &&
-    Boolean(attempt.counterpointChoiceId) &&
-    Boolean(attempt.synthesisChoiceId) &&
+    hasCounterpoint &&
+    hasSynthesis &&
     hasValidSeminarReflections(attempt.reflectionAnswers)
   );
 }
@@ -384,16 +505,19 @@ export function evaluateSmartRoomAttempt(attempt: SmartRoomAttempt): SmartRoomAs
     return q.options.find((o) => o.id === picked)?.isCorrect === true;
   }).length;
 
-  const observedAll = attempt.visitedNpcIds.length >= 3;
+  const uniqueVisitedCount = getUniqueObservedNpcs(attempt.visitedNpcIds).length;
+  const observedAll = hasObservedAllDistinctNpcs(attempt);
   const listeningScore = Math.min(
     100,
     (observedAll ? 20 : 0) + correctArgChecks * 20,
   );
 
-  // Question quality: 1 question = 60, 2+ distinct intents = 95-100 (NO bonus for AI turn count)
+  // Question quality: 1 question = 65, 2+ distinct intents = 95 (NO bonus for AI turn count)
+  const observedSet = new Set(getUniqueObservedNpcs(attempt.visitedNpcIds));
   const askedIntents = new Set<string>();
   for (const qid of attempt.askedQuestionIds) {
-    for (const npc of Object.values(SMART_ROOM_NPCS)) {
+    for (const [npcId, npc] of Object.entries(SMART_ROOM_NPCS)) {
+      if (!observedSet.has(npcId as SmartRoomNpcId)) continue;
       const hit = npc.followUpResponses.find((r) => r.id === qid);
       if (hit) askedIntents.add(hit.intent);
     }
@@ -401,7 +525,7 @@ export function evaluateSmartRoomAttempt(attempt: SmartRoomAttempt): SmartRoomAs
   const questionScore =
     askedIntents.size >= 2 ? 95 : askedIntents.size === 1 ? 65 : 0;
 
-  // Connection between ideas: synthesis choice + thoughtful reflection
+  // Connection between ideas: synthesis choice + thoughtful note
   const pickedSyn = SYNTHESIS_OPTIONS.find((o) => o.id === attempt.synthesisChoiceId);
   const connectionScore =
     (pickedSyn?.isBalanced ? 85 : pickedSyn ? 35 : 0) +
@@ -437,8 +561,8 @@ export function evaluateSmartRoomAttempt(attempt: SmartRoomAttempt): SmartRoomAs
       score: listeningScore,
       evidenceStatus: 'provisional',
       reason: {
-        bn: `৩ জন বক্তার বক্তব্য শোনা এবং যুক্তি যাচাইয়ে ${correctArgChecks}/${SEMINAR_ARGUMENT_CHECKS.length}টি সঠিক।`,
-        en: `Observed ${attempt.visitedNpcIds.length}/3 speakers and answered ${correctArgChecks}/${SEMINAR_ARGUMENT_CHECKS.length} argument checks accurately.`,
+        bn: `${uniqueVisitedCount}/৩ জন স্বতন্ত্র বক্তার বক্তব্য শোনা এবং যুক্তি যাচাইয়ে ${correctArgChecks}/${SEMINAR_ARGUMENT_CHECKS.length}টি সঠিক।`,
+        en: `Observed ${uniqueVisitedCount}/3 distinct speakers and answered ${correctArgChecks}/${SEMINAR_ARGUMENT_CHECKS.length} argument checks accurately.`,
       },
       relevantAction: {
         bn: 'বক্তব্য পর্যবেক্ষণ ও তথ্য/দাবি শনাক্তকরণ',

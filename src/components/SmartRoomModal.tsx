@@ -26,6 +26,7 @@ import {
 } from '../game/smartRoomEngine';
 import { askSmartRoomNpcAi, requestArgumentFeedbackAi } from '../services/aiService';
 import type {
+  CompletionAwardResult,
   Language,
   SmartRoomAttempt,
   SmartRoomNpcId,
@@ -37,7 +38,7 @@ interface SmartRoomModalProps {
   initialAttempt: SmartRoomAttempt | null;
   aiConfigured: boolean;
   onSaveAttempt: (attempt: SmartRoomAttempt | null) => void;
-  onComplete: (finalizedAttempt: SmartRoomAttempt) => { xpNewlyAwarded: number };
+  onComplete: (finalizedAttempt: SmartRoomAttempt) => CompletionAwardResult;
   onClose: () => void;
 }
 
@@ -84,7 +85,7 @@ export function SmartRoomModal({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [feedbackBusy, setFeedbackBusy] = useState(false);
-  const [xpNewlyAwarded, setXpNewlyAwarded] = useState<number | null>(null);
+  const [completionResult, setCompletionResult] = useState<CompletionAwardResult | null>(null);
 
   // Persist every meaningful attempt change so closing or reloading allows resuming
   useEffect(() => {
@@ -160,17 +161,34 @@ export function SmartRoomModal({
 
   const handleFinalize = () => {
     const withRefl = submitSmartRoomReflections(attempt, reflDraft);
-    if (!canCompleteSmartRoom(withRefl)) return;
-    const assessment = evaluateSmartRoomAttempt(withRefl);
-    const finalized: SmartRoomAttempt = {
+    if (!canCompleteSmartRoom(withRefl)) {
+      setCompletionResult({
+        xpNewlyAwarded: 0,
+        status: 'failed',
+        error:
+          language === 'bn'
+            ? 'সব বাধ্যতামূলক সেমিনার ধাপ সম্পূর্ণ না হওয়ায় সম্পন্ন করা যায়নি।'
+            : 'Cannot complete seminar until all required sequential steps are recorded.',
+      });
+      return;
+    }
+    const candidate: SmartRoomAttempt = {
       ...withRefl,
-      state: 'COMPLETED',
       completedAt: new Date().toISOString(),
-      assessment,
     };
-    const { xpNewlyAwarded: awarded } = onComplete(finalized);
-    setXpNewlyAwarded(awarded);
-    setAttempt(finalized);
+    const result = onComplete(candidate);
+    setCompletionResult(result);
+    if (result.status === 'failed') {
+      return;
+    }
+    // Always display engine-recomputed assessment (never trust caller-side estimate)
+    const trustedAssessment = evaluateSmartRoomAttempt(withRefl);
+    setAttempt({
+      ...candidate,
+      state: 'COMPLETED',
+      assessment: trustedAssessment,
+      xpAwarded: result.xpNewlyAwarded,
+    });
   };
 
   const handleRestart = () => {
@@ -182,7 +200,7 @@ export function SmartRoomModal({
     setSynNote('');
     setReflDraft({});
     setAiError(null);
-    setXpNewlyAwarded(null);
+    setCompletionResult(null);
     onSaveAttempt(fresh);
   };
 
@@ -762,6 +780,11 @@ export function SmartRoomModal({
                   ))}
                 </div>
               ))}
+              {completionResult?.status === 'failed' && (
+                <div className="rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+                  {completionResult.error}
+                </div>
+              )}
               <button
                 type="button"
                 disabled={!allReflectionsAnswered}
@@ -792,11 +815,13 @@ export function SmartRoomModal({
                     {attempt.assessment.overallScore}/100
                   </div>
                   <div className="text-xs font-semibold text-amber-400">
-                    {xpNewlyAwarded !== null && xpNewlyAwarded > 0
-                      ? `+${xpNewlyAwarded} XP`
+                    {completionResult?.status === 'first_completion'
+                      ? language === 'bn'
+                        ? `প্রথম সম্পন্ন পুরস্কার (+${completionResult.xpNewlyAwarded} XP)`
+                        : `First-time reward (+${completionResult.xpNewlyAwarded} XP)`
                       : language === 'bn'
-                        ? 'XP পূর্বেই অর্জিত'
-                        : 'XP already awarded'}
+                        ? 'পূর্বেই অর্জিত (0 XP)'
+                        : 'Previously earned (0 XP)'}
                   </div>
                 </div>
               </div>

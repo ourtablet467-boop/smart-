@@ -1,15 +1,19 @@
 import { FIRST_SHOP_MISSION } from '../data/shopMission';
+import { SMART_ROOM_SEMINAR_ID } from '../data/smartRoomScenario';
 import type {
+  CompletionAwardStatus,
   MasteryStageId,
   MissionAttempt,
   RealWorldPractice,
   SkillLearningProgress,
-  SkillScoreEvidenceStatus,
   SkillScoreKey,
+  SkillScoreEvidenceStatus,
   SmartRoomAttempt,
   UserProfile,
 } from '../types/domain';
 import { canCompleteMission, evaluateMissionAttempt, hasEvent } from './missionEngine';
+import { validateCourseCompletion } from './skillCourseEngine';
+import { canCompleteSmartRoom, evaluateSmartRoomAttempt } from './smartRoomEngine';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 export const XP_PER_LEVEL = 200;
@@ -346,23 +350,34 @@ export function completeMissionAndAwardXp(
 
 export function completeSmartRoomAndAwardXp(
   profile: UserProfile,
-  finalizedAttempt: SmartRoomAttempt,
+  attempt: SmartRoomAttempt,
   xpReward: number,
   skillIds: string[],
-): { profile: UserProfile; xpNewlyAwarded: number } {
-  if (finalizedAttempt.state !== 'COMPLETED' || !finalizedAttempt.assessment) {
-    throw new Error('Smart Room attempt must be evaluated and COMPLETED before awarding XP.');
+): { profile: UserProfile; xpNewlyAwarded: number; status: CompletionAwardStatus; assessment?: SmartRoomAttempt['assessment'] } {
+  if (!attempt || attempt.scenarioId !== SMART_ROOM_SEMINAR_ID) {
+    throw new Error(`Invalid Smart Room scenario ID: ${String(attempt?.scenarioId)}`);
+  }
+  if (!canCompleteSmartRoom(attempt)) {
+    throw new Error(
+      'Cannot complete Smart Room: required evidence (room entry, all 3 distinct NPCs observed, argument checks, valid question to observed NPC, structured argument, counterpoint, synthesis, reflection) is incomplete.',
+    );
   }
 
-  const txId = `smart_room:${finalizedAttempt.scenarioId}`;
+  // Always recompute assessment from recorded evidence; never trust caller-supplied assessment
+  const recomputedAssessment = evaluateSmartRoomAttempt(attempt);
+
+  const txId = `smart_room:${attempt.scenarioId}`;
   const alreadyAwarded = hasXpTransaction(profile, txId);
-  const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
+  const xpNewlyAwarded = alreadyAwarded ? 0 : Math.max(0, xpReward);
+  const status: CompletionAwardStatus = alreadyAwarded ? 'already_awarded' : 'first_completion';
   const now = new Date().toISOString();
 
   const recordedAttempt: SmartRoomAttempt = {
-    ...finalizedAttempt,
+    ...attempt,
+    state: 'COMPLETED',
+    assessment: recomputedAssessment,
     xpAwarded: xpNewlyAwarded,
-    completedAt: finalizedAttempt.completedAt ?? now,
+    completedAt: attempt.completedAt ?? now,
   };
 
   const nextTransactions = alreadyAwarded
@@ -372,10 +387,10 @@ export function completeSmartRoomAndAwardXp(
         {
           id: txId,
           sourceType: 'smart_room' as const,
-          sourceId: finalizedAttempt.scenarioId,
+          sourceId: attempt.scenarioId,
           amount: xpNewlyAwarded,
           timestamp: now,
-          note: `Completed Smart Room scenario ${finalizedAttempt.scenarioId}`,
+          note: `Completed Smart Room scenario ${attempt.scenarioId}`,
         },
       ];
 
@@ -388,7 +403,7 @@ export function completeSmartRoomAndAwardXp(
       completedMissions: [],
       stageReached: 'none' as const,
     };
-    const marker = `sr:${finalizedAttempt.scenarioId}`;
+    const marker = `sr:${attempt.scenarioId}`;
     const nextCompletedMissions = existing.completedMissions.includes(marker)
       ? existing.completedMissions
       : [...existing.completedMissions, marker];
@@ -397,8 +412,8 @@ export function completeSmartRoomAndAwardXp(
       attemptsCount: existing.attemptsCount + 1,
       bestScore:
         existing.bestScore === null
-          ? finalizedAttempt.assessment.overallScore
-          : Math.max(existing.bestScore, finalizedAttempt.assessment.overallScore),
+          ? recomputedAssessment.overallScore
+          : Math.max(existing.bestScore, recomputedAssessment.overallScore),
       completedMissions: nextCompletedMissions,
       lastPractisedAt: now,
       stageReached: 'simulator',
@@ -406,7 +421,7 @@ export function completeSmartRoomAndAwardXp(
   }
 
   const unlocked = new Set(profile.unlockedAchievementIds);
-  if (finalizedAttempt.scenarioId === 'sr_university_seminar') {
+  if (attempt.scenarioId === SMART_ROOM_SEMINAR_ID) {
     unlocked.add('smart_room_seminar_complete');
   }
 
@@ -431,28 +446,44 @@ export function completeSmartRoomAndAwardXp(
   updated.skillScoreEvidence = recomputed.evidence;
   updated.masteryStage = calculateMasteryStage(updated);
 
-  return { profile: updated, xpNewlyAwarded };
+  return { profile: updated, xpNewlyAwarded, status, assessment: recomputedAssessment };
 }
 
 export function completeSkillLearningPath(
   profile: UserProfile,
   progress: SkillLearningProgress,
-  xpReward: number = 120,
-): { profile: UserProfile; xpNewlyAwarded: number } {
-  const requiredCount = 10;
-  if (new Set(progress.completedStages).size < requiredCount) {
-    throw new Error('All 10 learning stages must be completed before claiming skill mastery XP.');
+  xpReward?: number,
+): {
+  profile: UserProfile;
+  xpNewlyAwarded: number;
+  status: CompletionAwardStatus;
+  recomputedMasteryScore: number;
+  finalizedProgress: SkillLearningProgress;
+} {
+  const validation = validateCourseCompletion(progress);
+  if (!validation.valid || !validation.course || validation.computedMasteryScore === null) {
+    throw new Error(
+      `Cannot complete skill learning path: ${validation.errors.join(' ')}`,
+    );
   }
 
-  const txId = `skill_path:${progress.skillId}`;
+  const course = validation.course;
+  const txId = `skill_path:${course.skillId}`;
   const alreadyAwarded = hasXpTransaction(profile, txId);
-  const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
+  const rewardAmount = typeof xpReward === 'number' && Number.isFinite(xpReward) ? Math.max(0, xpReward) : course.xpReward;
+  const xpNewlyAwarded = alreadyAwarded ? 0 : rewardAmount;
+  const status: CompletionAwardStatus = alreadyAwarded ? 'already_awarded' : 'first_completion';
   const now = new Date().toISOString();
 
+  // Always trust ONLY the recalculated mastery score and verified stage list
+  const recomputedMasteryScore = validation.computedMasteryScore;
   const finalizedProgress: SkillLearningProgress = {
     ...progress,
+    skillId: course.skillId,
+    completedStages: [...course.orderedStages],
+    masteryScore: recomputedMasteryScore,
     completedAt: progress.completedAt ?? now,
-    xpAwarded: alreadyAwarded ? progress.xpAwarded : xpNewlyAwarded,
+    xpAwarded: alreadyAwarded ? (profile.skillLearningProgress[course.skillId]?.xpAwarded ?? 0) : xpNewlyAwarded,
     updatedAt: now,
   };
 
@@ -463,31 +494,29 @@ export function completeSkillLearningPath(
         {
           id: txId,
           sourceType: 'skill_path' as const,
-          sourceId: progress.skillId,
+          sourceId: course.skillId,
           amount: xpNewlyAwarded,
           timestamp: now,
-          note: `Completed 10-stage learning path ${progress.skillId}`,
+          note: `Completed 10-stage learning path ${course.skillId}`,
         },
       ];
 
   const nextSimulationMastery = { ...profile.simulationMastery };
-  const existing = nextSimulationMastery[progress.skillId] ?? {
-    skillId: progress.skillId,
+  const existing = nextSimulationMastery[course.skillId] ?? {
+    skillId: course.skillId,
     attemptsCount: 0,
     bestScore: null,
     completedMissions: [],
     stageReached: 'none' as const,
   };
-  const marker = `skill_path:${progress.skillId}`;
-  nextSimulationMastery[progress.skillId] = {
+  const marker = `skill_path:${course.skillId}`;
+  nextSimulationMastery[course.skillId] = {
     ...existing,
     attemptsCount: existing.attemptsCount + 1,
     bestScore:
-      progress.masteryScore === null
-        ? existing.bestScore
-        : existing.bestScore === null
-          ? progress.masteryScore
-          : Math.max(existing.bestScore, progress.masteryScore),
+      existing.bestScore === null
+        ? recomputedMasteryScore
+        : Math.max(existing.bestScore, recomputedMasteryScore),
     completedMissions: existing.completedMissions.includes(marker)
       ? existing.completedMissions
       : [...existing.completedMissions, marker],
@@ -496,8 +525,8 @@ export function completeSkillLearningPath(
   };
 
   const unlocked = new Set(profile.unlockedAchievementIds);
-  if (progress.skillId === 'U1-S04') {
-    unlocked.add('skill_u1_s04_master');
+  if (course.achievementId) {
+    unlocked.add(course.achievementId);
   }
 
   const nextXp = profile.xp + xpNewlyAwarded;
@@ -509,17 +538,23 @@ export function completeSkillLearningPath(
     simulationMastery: nextSimulationMastery,
     skillLearningProgress: {
       ...profile.skillLearningProgress,
-      [progress.skillId]: finalizedProgress,
+      [course.skillId]: finalizedProgress,
     },
     unlockedAchievementIds: Array.from(unlocked),
     recentlyPractisedSkillIds: Array.from(
-      new Set([progress.skillId, ...profile.recentlyPractisedSkillIds]),
+      new Set([course.skillId, ...profile.recentlyPractisedSkillIds]),
     ).slice(0, 8),
     updatedAt: now,
   };
 
   updated.masteryStage = calculateMasteryStage(updated);
-  return { profile: updated, xpNewlyAwarded };
+  return {
+    profile: updated,
+    xpNewlyAwarded,
+    status,
+    recomputedMasteryScore,
+    finalizedProgress,
+  };
 }
 
 export function completeLabPrototype(

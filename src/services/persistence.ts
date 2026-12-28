@@ -1,10 +1,32 @@
 import {
+  FIRST_SHOP_MISSION_ID,
+  KNOWLEDGE_CHALLENGE_QUESTIONS,
+  REFLECTION_QUESTIONS,
+  SHOP_DIALOGUE_TREE,
+  SHOP_PRODUCTS,
+} from '../data/shopMission';
+import {
+  COUNTERPOINT_PROMPT,
+  SEMINAR_ARGUMENT_CHECKS,
+  SEMINAR_REFLECTION_QUESTIONS,
+  SMART_ROOM_NPCS,
+  SMART_ROOM_SEMINAR_ID,
+  SYNTHESIS_OPTIONS,
+} from '../data/smartRoomScenario';
+import {
   CURRENT_SCHEMA_VERSION,
   calculateLevel,
   calculateMasteryStage,
   createDefaultGuestProfile,
   recomputeSkillScores,
 } from '../game/progressionEngine';
+import { sanitizeSkillLearningProgress } from '../game/skillCourseEngine';
+import {
+  canCompleteSmartRoom,
+  deriveNextSmartRoomState,
+  evaluateSmartRoomAttempt,
+  getUniqueObservedNpcs,
+} from '../game/smartRoomEngine';
 import type {
   ActiveShopSession,
   RealWorldPractice,
@@ -101,137 +123,244 @@ function validateRealWorldEntries(raw: unknown): RealWorldPractice[] {
     });
 }
 
+const VALID_PRODUCT_IDS = new Set(SHOP_PRODUCTS.map((p) => p.id));
+const VALID_NODE_IDS = new Set(Object.keys(SHOP_DIALOGUE_TREE));
+const VALID_MISSION_EVENTS = new Set([
+  'MISSION_STARTED',
+  'ENTERED_SHOP',
+  'EXPLORED_SHELF',
+  'INSPECTED_PRODUCT',
+  'SELECTED_PRODUCT',
+  'GREETED_SHOPKEEPER',
+  'ASKED_AVAILABILITY',
+  'ASKED_PRICE',
+  'ASKED_FOLLOW_UP',
+  'ASKED_CLARIFICATION',
+  'USED_POLITE_CLOSING',
+  'DECISION_BUY',
+  'DECISION_COMPARE',
+  'DECISION_LEAVE',
+  'SUBMITTED_REFLECTION',
+  'ANSWERED_CHALLENGE',
+  'INTERACTED_BENCH',
+  'AI_DIALOGUE_TURN',
+]);
+const VALID_MISSION_STATES = new Set([
+  'NOT_STARTED',
+  'ENTER_SHOP',
+  'EXPLORE_SHOP',
+  'FIND_PRODUCT',
+  'SPEAK_TO_SHOPKEEPER',
+  'ASK_PRICE',
+  'MAKE_DECISION',
+  'REFLECTION',
+  'KNOWLEDGE_CHALLENGE',
+  'COMPLETED',
+]);
+const VALID_SR_EVENTS = new Set([
+  'SCENARIO_STARTED',
+  'ENTERED_ROOM',
+  'OBSERVED_MODERATOR',
+  'OBSERVED_PARTICIPANT_A',
+  'OBSERVED_PARTICIPANT_B',
+  'IDENTIFIED_ARGUMENTS',
+  'ASKED_PARTICIPANT_QUESTION',
+  'SWITCHED_SPEAKER',
+  'PRESENTED_ARGUMENT',
+  'RESPONDED_COUNTERPOINT',
+  'CONNECTED_PERSPECTIVES',
+  'SUBMITTED_REFLECTION',
+  'AI_ROLEPLAY_TURN',
+]);
+const VALID_SR_STATES = new Set([
+  'NOT_STARTED',
+  'ENTER_ROOM',
+  'OBSERVE_DISCUSSION',
+  'IDENTIFY_ARGUMENTS',
+  'QUESTION_PARTICIPANT',
+  'PRESENT_ARGUMENT',
+  'RESPOND_TO_COUNTERPOINT',
+  'CONNECT_PERSPECTIVES',
+  'REFLECTION',
+  'COMPLETED',
+]);
+const VALID_SR_QUESTION_IDS = new Set(
+  Object.values(SMART_ROOM_NPCS).flatMap((npc) => npc.followUpResponses.map((r) => r.id)),
+);
+
+function sanitizeQuizMap(
+  raw: unknown,
+  questions: Array<{ id: string; options: Array<{ id: string }> }>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!isPlainObject(raw)) return out;
+  for (const q of questions) {
+    const val = raw[q.id];
+    if (typeof val === 'string' && q.options.some((o) => o.id === val)) {
+      out[q.id] = val;
+    }
+  }
+  return out;
+}
+
 function validateActiveShopSession(raw: unknown): ActiveShopSession | null {
   if (!isPlainObject(raw) || !isPlainObject(raw.attempt)) return null;
   const att = raw.attempt;
-  if (typeof att.missionId !== 'string' || typeof att.attemptId !== 'string') return null;
+  if (att.missionId !== FIRST_SHOP_MISSION_ID || typeof att.attemptId !== 'string') return null;
+
+  const selectedProductId =
+    typeof att.selectedProductId === 'string' && VALID_PRODUCT_IDS.has(att.selectedProductId)
+      ? att.selectedProductId
+      : undefined;
+
+  const rawNodeId = safeString(raw.currentNodeId, 'root');
+  const currentNodeId = VALID_NODE_IDS.has(rawNodeId) ? rawNodeId : 'root';
+
   return {
     attempt: {
       attemptId: att.attemptId,
       missionId: att.missionId,
-      state: typeof att.state === 'string' ? (att.state as ActiveShopSession['attempt']['state']) : 'ENTER_SHOP',
+      state:
+        typeof att.state === 'string' && VALID_MISSION_STATES.has(att.state)
+          ? (att.state as ActiveShopSession['attempt']['state'])
+          : 'ENTER_SHOP',
       startedAt: safeString(att.startedAt, new Date().toISOString()),
       completedAt: typeof att.completedAt === 'string' ? att.completedAt : undefined,
-      selectedProductId: typeof att.selectedProductId === 'string' ? att.selectedProductId : undefined,
+      selectedProductId,
       events: Array.isArray(att.events)
-        ? att.events.filter((e): e is ActiveShopSession['attempt']['events'][number] => isPlainObject(e) && typeof e.type === 'string' && typeof e.timestamp === 'string')
+        ? att.events.filter(
+            (e): e is ActiveShopSession['attempt']['events'][number] =>
+              isPlainObject(e) &&
+              typeof e.type === 'string' &&
+              VALID_MISSION_EVENTS.has(e.type) &&
+              typeof e.timestamp === 'string',
+          )
         : [],
-      reflectionAnswers: isPlainObject(att.reflectionAnswers)
-        ? (att.reflectionAnswers as Record<string, string>)
-        : {},
-      challengeAnswers: isPlainObject(att.challengeAnswers)
-        ? (att.challengeAnswers as Record<string, string>)
-        : {},
+      reflectionAnswers: sanitizeQuizMap(att.reflectionAnswers, REFLECTION_QUESTIONS),
+      challengeAnswers: sanitizeQuizMap(att.challengeAnswers, KNOWLEDGE_CHALLENGE_QUESTIONS),
       xpAwarded: safeFiniteNumber(att.xpAwarded, 0),
       dialogueModeUsed: att.dialogueModeUsed === 'hybrid_gemini' ? 'hybrid_gemini' : 'deterministic',
     },
-    currentNodeId: safeString(raw.currentNodeId, 'root'),
+    currentNodeId,
     chatLog: Array.isArray(raw.chatLog)
-      ? raw.chatLog.filter(
-          (m): m is ActiveShopSession['chatLog'][number] =>
-            isPlainObject(m) && (m.role === 'npc' || m.role === 'user') && typeof m.text === 'string',
-        )
+      ? raw.chatLog
+          .filter(
+            (m): m is ActiveShopSession['chatLog'][number] =>
+              isPlainObject(m) && (m.role === 'npc' || m.role === 'user') && typeof m.text === 'string',
+          )
+          .slice(-60)
       : [],
-    reflectionDraft: isPlainObject(raw.reflectionDraft)
-      ? (raw.reflectionDraft as Record<string, string>)
-      : {},
-    challengeDraft: isPlainObject(raw.challengeDraft)
-      ? (raw.challengeDraft as Record<string, string>)
-      : {},
+    reflectionDraft: sanitizeQuizMap(raw.reflectionDraft, REFLECTION_QUESTIONS),
+    challengeDraft: sanitizeQuizMap(raw.challengeDraft, KNOWLEDGE_CHALLENGE_QUESTIONS),
     updatedAt: safeString(raw.updatedAt, new Date().toISOString()),
   };
 }
 
 function validateSmartRoomAttempt(raw: unknown): SmartRoomAttempt | null {
-  if (!isPlainObject(raw) || typeof raw.attemptId !== 'string' || typeof raw.scenarioId !== 'string') {
+  if (
+    !isPlainObject(raw) ||
+    typeof raw.attemptId !== 'string' ||
+    raw.scenarioId !== SMART_ROOM_SEMINAR_ID
+  ) {
     return null;
   }
   const draft = isPlainObject(raw.argumentDraft) ? raw.argumentDraft : {};
-  return {
+  const uniqueVisited = getUniqueObservedNpcs(raw.visitedNpcIds);
+  const uniqueObservedSet = new Set(uniqueVisited);
+
+  const validAskedQuestionIds = Array.from(
+    new Set(
+      safeStringArray(raw.askedQuestionIds).filter((qid) => {
+        if (!VALID_SR_QUESTION_IDS.has(qid)) return false;
+        return Object.entries(SMART_ROOM_NPCS).some(
+          ([npcId, npc]) =>
+            uniqueObservedSet.has(npcId as SmartRoomAttempt['activeNpcId']) &&
+            npc.followUpResponses.some((r) => r.id === qid),
+        );
+      }),
+    ),
+  );
+
+  const counterpointChoiceId =
+    typeof raw.counterpointChoiceId === 'string' &&
+    COUNTERPOINT_PROMPT.choices.some((c) => c.id === raw.counterpointChoiceId)
+      ? raw.counterpointChoiceId
+      : undefined;
+
+  const synthesisChoiceId =
+    typeof raw.synthesisChoiceId === 'string' &&
+    SYNTHESIS_OPTIONS.some((o) => o.id === raw.synthesisChoiceId)
+      ? raw.synthesisChoiceId
+      : undefined;
+
+  const candidate: SmartRoomAttempt = {
     attemptId: raw.attemptId,
-    scenarioId: raw.scenarioId,
-    state: typeof raw.state === 'string' ? (raw.state as SmartRoomAttempt['state']) : 'ENTER_ROOM',
+    scenarioId: SMART_ROOM_SEMINAR_ID,
+    state:
+      typeof raw.state === 'string' && VALID_SR_STATES.has(raw.state)
+        ? (raw.state as SmartRoomAttempt['state'])
+        : 'ENTER_ROOM',
     startedAt: safeString(raw.startedAt, new Date().toISOString()),
     completedAt: typeof raw.completedAt === 'string' ? raw.completedAt : undefined,
     activeNpcId:
       raw.activeNpcId === 'participant_a' || raw.activeNpcId === 'participant_b'
         ? raw.activeNpcId
         : 'moderator',
-    visitedNpcIds: Array.isArray(raw.visitedNpcIds)
-      ? raw.visitedNpcIds.filter(
-          (id): id is SmartRoomAttempt['visitedNpcIds'][number] =>
-            id === 'moderator' || id === 'participant_a' || id === 'participant_b',
-        )
-      : [],
+    visitedNpcIds: uniqueVisited,
     events: Array.isArray(raw.events)
-      ? raw.events.filter((e): e is SmartRoomAttempt['events'][number] => isPlainObject(e) && typeof e.type === 'string' && typeof e.timestamp === 'string')
+      ? raw.events.filter(
+          (e): e is SmartRoomAttempt['events'][number] =>
+            isPlainObject(e) &&
+            typeof e.type === 'string' &&
+            VALID_SR_EVENTS.has(e.type) &&
+            typeof e.timestamp === 'string',
+        )
       : [],
     chatHistory: Array.isArray(raw.chatHistory)
-      ? raw.chatHistory.filter(
-          (m): m is SmartRoomAttempt['chatHistory'][number] =>
-            isPlainObject(m) && (m.role === 'npc' || m.role === 'user') && typeof m.text === 'string',
-        )
+      ? raw.chatHistory
+          .filter(
+            (m): m is SmartRoomAttempt['chatHistory'][number] =>
+              isPlainObject(m) && (m.role === 'npc' || m.role === 'user') && typeof m.text === 'string',
+          )
+          .slice(-80)
       : [],
-    argumentChecks: isPlainObject(raw.argumentChecks)
-      ? (raw.argumentChecks as Record<string, string>)
-      : {},
-    askedQuestionIds: safeStringArray(raw.askedQuestionIds),
+    argumentChecks: sanitizeQuizMap(raw.argumentChecks, SEMINAR_ARGUMENT_CHECKS),
+    askedQuestionIds: validAskedQuestionIds,
     argumentDraft: {
-      mainPoint: safeString(draft.mainPoint),
-      supportingReason: safeString(draft.supportingReason),
-      exampleOrEvidence: safeString(draft.exampleOrEvidence),
-      conclusion: safeString(draft.conclusion),
+      mainPoint: safeString(draft.mainPoint).slice(0, 350),
+      supportingReason: safeString(draft.supportingReason).slice(0, 350),
+      exampleOrEvidence: safeString(draft.exampleOrEvidence).slice(0, 350),
+      conclusion: safeString(draft.conclusion).slice(0, 280),
     },
-    counterpointChoiceId:
-      typeof raw.counterpointChoiceId === 'string' ? raw.counterpointChoiceId : undefined,
-    synthesisChoiceId: typeof raw.synthesisChoiceId === 'string' ? raw.synthesisChoiceId : undefined,
-    synthesisNote: safeString(raw.synthesisNote),
-    reflectionAnswers: isPlainObject(raw.reflectionAnswers)
-      ? (raw.reflectionAnswers as Record<string, string>)
-      : {},
-    aiFeedbackText: typeof raw.aiFeedbackText === 'string' ? raw.aiFeedbackText : undefined,
-    assessment: isPlainObject(raw.assessment)
-      ? (raw.assessment as unknown as SmartRoomAttempt['assessment'])
-      : undefined,
+    counterpointChoiceId,
+    synthesisChoiceId,
+    synthesisNote: safeString(raw.synthesisNote).slice(0, 300),
+    reflectionAnswers: sanitizeQuizMap(raw.reflectionAnswers, SEMINAR_REFLECTION_QUESTIONS),
+    aiFeedbackText: typeof raw.aiFeedbackText === 'string' ? raw.aiFeedbackText.slice(0, 1200) : undefined,
+    assessment: undefined,
     xpAwarded: safeFiniteNumber(raw.xpAwarded, 0),
     dialogueModeUsed: raw.dialogueModeUsed === 'hybrid_gemini' ? 'hybrid_gemini' : 'deterministic',
   };
+
+  // Clamp state to what recorded valid evidence actually supports
+  candidate.state = deriveNextSmartRoomState(candidate);
+  if (candidate.state === 'COMPLETED' && canCompleteSmartRoom(candidate)) {
+    candidate.assessment = evaluateSmartRoomAttempt(candidate);
+  } else {
+    candidate.completedAt = undefined;
+  }
+  return candidate;
 }
 
 function validateSkillLearningMap(raw: unknown): Record<string, SkillLearningProgress> {
   if (!isPlainObject(raw)) return {};
   const result: Record<string, SkillLearningProgress> = {};
   for (const [key, val] of Object.entries(raw)) {
-    if (!isPlainObject(val) || typeof val.skillId !== 'string') continue;
-    result[key] = {
-      skillId: val.skillId,
-      currentStage:
-        typeof val.currentStage === 'string'
-          ? (val.currentStage as SkillLearningProgress['currentStage'])
-          : 'introduction',
-      completedStages: Array.isArray(val.completedStages)
-        ? (val.completedStages.filter((s) => typeof s === 'string') as SkillLearningProgress['completedStages'])
-        : [],
-      guidedPracticeAnswers: isPlainObject(val.guidedPracticeAnswers)
-        ? (val.guidedPracticeAnswers as Record<string, string>)
-        : {},
-      simulationChoiceId: typeof val.simulationChoiceId === 'string' ? val.simulationChoiceId : undefined,
-      challengeQuestionId: typeof val.challengeQuestionId === 'string' ? val.challengeQuestionId : undefined,
-      masteryAnswers: isPlainObject(val.masteryAnswers)
-        ? (val.masteryAnswers as Record<string, string>)
-        : {},
-      reflectionText: safeString(val.reflectionText),
-      adaptiveAnswerId: typeof val.adaptiveAnswerId === 'string' ? val.adaptiveAnswerId : undefined,
-      realMissionNote: safeString(val.realMissionNote),
-      realMissionConfirmed: Boolean(val.realMissionConfirmed),
-      masteryScore:
-        typeof val.masteryScore === 'number' && Number.isFinite(val.masteryScore)
-          ? val.masteryScore
-          : null,
-      completedAt: typeof val.completedAt === 'string' ? val.completedAt : undefined,
-      xpAwarded: safeFiniteNumber(val.xpAwarded, 0),
-      updatedAt: safeString(val.updatedAt, new Date().toISOString()),
-    };
+    if (!isPlainObject(val)) continue;
+    const sanitized = sanitizeSkillLearningProgress(key, val);
+    if (sanitized) {
+      result[key] = sanitized;
+    }
   }
   return result;
 }

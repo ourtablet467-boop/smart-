@@ -1,9 +1,11 @@
 import { Award, Database, Globe, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
+import { getRegisteredCourses } from '../data/courseRegistry';
 import { INITIAL_ACHIEVEMENTS, SKILLS } from '../data/curriculum';
 import { FIRST_SHOP_MISSION } from '../data/shopMission';
 import { translations } from '../data/translations';
 import { xpProgressInLevel } from '../game/progressionEngine';
+import { countValidCompletedStages } from '../game/skillCourseEngine';
 import { getFirebaseStatus } from '../services/persistence';
 import type { Language, UserProfile } from '../types/domain';
 
@@ -161,37 +163,42 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* U1-S04 Skill Learning Path Progress */}
-      {(() => {
-        const u1s04 = profile.skillLearningProgress?.['U1-S04'];
-        const completedStages = u1s04 ? new Set(u1s04.completedStages).size : 0;
-        return (
-          <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-bold text-white">
-                  {language === 'bn'
-                    ? 'স্কিল লার্নিং প্লেয়ার অগ্রগতি (U1-S04)'
-                    : 'Skill Learning Player Progress (U1-S04)'}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  {language === 'bn'
-                    ? 'প্রশ্ন ও ফলো-আপ কৌশল — ১০-ধাপের কোর্স'
-                    : 'Questioning & Follow-up Techniques — 10-Stage Path'}
-                </p>
-              </div>
-              <div className="text-right tabular-nums">
-                <div className="text-xl font-extrabold text-violet-300">{completedStages}/10</div>
-                {u1s04?.masteryScore !== null && u1s04?.masteryScore !== undefined && (
-                  <div className="text-[11px] text-emerald-400">
-                    {language === 'bn' ? 'মাস্টারি স্কোর' : 'Mastery'}: {u1s04.masteryScore}%
+      {/* Registered 10-Stage Skill Learning Courses Progress (U1-S04 & U5-S01) */}
+      <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6 space-y-4">
+        <h2 className="text-lg font-bold text-white">
+          {language === 'bn'
+            ? 'স্কিল লার্নিং প্লেয়ার অগ্রগতি'
+            : 'Skill Learning Player Progress'}
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {getRegisteredCourses().map((course) => {
+            const prog = profile.skillLearningProgress?.[course.skillId];
+            const completedStages = countValidCompletedStages(prog);
+            return (
+              <div
+                key={course.skillId}
+                className="flex items-center justify-between gap-3 rounded-lg border border-[#1E2747] bg-[#0B1124] p-4"
+              >
+                <div>
+                  <div className="font-mono text-xs text-violet-300">{course.skillId}</div>
+                  <div className="text-sm font-bold text-white">{course.title[language]}</div>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{t.domains[course.domain]}</p>
+                </div>
+                <div className="text-right tabular-nums shrink-0">
+                  <div className="text-xl font-extrabold text-violet-300">
+                    {completedStages}/{course.orderedStages.length}
                   </div>
-                )}
+                  {prog?.masteryScore !== null && prog?.masteryScore !== undefined && (
+                    <div className="text-[11px] text-emerald-400">
+                      {language === 'bn' ? 'মাস্টারি' : 'Mastery'}: {prog.masteryScore}%
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          </section>
-        );
-      })()}
+            );
+          })}
+        </div>
+      </section>
 
       {/* Achievements */}
       <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6">

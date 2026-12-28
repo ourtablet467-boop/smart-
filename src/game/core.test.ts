@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { COURSE_REGISTRY, getCourseDefinition, getRegisteredCourses } from '../data/courseRegistry';
 import { INTELLIGENCE_UNIVERSES, SKILLS } from '../data/curriculum';
 import {
   FIRST_SHOP_MISSION,
@@ -17,11 +18,26 @@ import {
   U1_S04_XP_REWARD,
 } from '../data/u1s04LearningContent';
 import {
+  TAP_COMPONENTS,
+  TAP_MODELS,
+  TAP_MODEL_ORDER,
+  U5_S01_ORDERED_STAGES,
+  U5_S01_SKILL_ID,
+  U5_S01_XP_REWARD,
+} from '../data/u5s01LearningContent';
+import {
   STORAGE_KEY_V2,
   getFirebaseStatus,
   migrateAndValidateProfile,
 } from '../services/persistence';
 import type { SkillLearningProgress } from '../types/domain';
+import {
+  computeCourseMasteryScore,
+  countValidCompletedStages,
+  getMaxReachableStageIndex,
+  sanitizeSkillLearningProgress,
+  validateCourseCompletion,
+} from './skillCourseEngine';
 import {
   applyValidatedDialogueChoice,
   canCompleteMission,
@@ -151,21 +167,51 @@ function makeValidSmartRoomAttempt(options?: {
   return sr;
 }
 
-// Helper: build completed 10-stage U1-S04 progress
+// Helper: build completed 10-stage U1-S04 progress with genuine registered answer IDs
 function makeCompletedU1S04Progress(): SkillLearningProgress {
   return {
     skillId: U1_S04_SKILL_ID,
     currentStage: 'adaptive_test',
     completedStages: [...U1_S04_ORDERED_STAGES],
-    guidedPracticeAnswers: { g1: 'a', g2: 'b' },
-    simulationChoiceId: 'sim_1',
-    challengeQuestionId: 'ch_1',
-    masteryAnswers: { m1: 'a', m2: 'b', m3: 'c' },
+    guidedPracticeAnswers: { gp_1: 'gp1_a', gp_2: 'gp2_a' },
+    simulationChoiceId: 'sim_ask_reason',
+    challengeQuestionId: 'ch_verify_source',
+    masteryAnswers: { m_q1: 'm1_a', m_q2: 'm2_a', m_q3: 'm3_a' },
     reflectionText: 'I will ask clarifying follow-ups before jumping to conclusions.',
-    adaptiveAnswerId: 'ad_1',
+    adaptiveAnswerId: 'ad_best',
     realMissionNote: 'Asked a polite follow-up at home.',
     realMissionConfirmed: true,
-    masteryScore: 90,
+    masteryScore: 100,
+    xpAwarded: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// Helper: build completed 10-stage U5-S01 progress with genuine registered answer IDs
+function makeCompletedU5S01Progress(): SkillLearningProgress {
+  return {
+    skillId: U5_S01_SKILL_ID,
+    currentStage: 'adaptive_test',
+    completedStages: [...U5_S01_ORDERED_STAGES],
+    guidedPracticeAnswers: {
+      u5_gp_1: 'u5_gp1_sensor',
+      u5_gp_2: 'u5_gp2_aerator',
+      u5_gp_3: 'u5_gp3_report',
+    },
+    simulationChoiceId: 'u5_sim_cold_check',
+    challengeQuestionId: 'u5_ch_mixer',
+    masteryAnswers: {
+      u5_m_q1: 'u5_m1_sensor',
+      u5_m_q2: 'u5_m2_temp',
+      u5_m_q3: 'u5_m3_diff',
+      u5_m_q4: 'u5_m4_leak',
+    },
+    reflectionText: 'Now I can tell lever mixers and sensor windows apart safely.',
+    adaptiveAnswerId: 'u5_ad_sensor_correct',
+    realMissionNote: 'Observed our kitchen twist tap visually.',
+    realMissionConfirmed: true,
+    labInteractions: ['tap:twist_tap', 'tap:lever_mixer', 'tap:sensor_tap', 'comp:sensor_tap:sensor_window'],
+    masteryScore: 100,
     xpAwarded: 0,
     updatedAt: new Date().toISOString(),
   };
@@ -590,10 +636,352 @@ test('37. completeSkillLearningPath awards XP idempotently and unlocks achieveme
   assert.equal(r2.profile.xp, U1_S04_XP_REWARD);
 });
 
-test('38. completing skill learning path records masteryScore and persists in skillLearningProgress', () => {
+test('38. completing skill learning path records recomputed masteryScore and persists in skillLearningProgress', () => {
+  const p = createDefaultGuestProfile();
+  const done = { ...makeCompletedU1S04Progress(), masteryScore: 12 }; // fake caller score must be ignored
+  const r1 = completeSkillLearningPath(p, done, U1_S04_XP_REWARD);
+  assert.equal(r1.recomputedMasteryScore, 100);
+  assert.equal(r1.profile.skillLearningProgress[U1_S04_SKILL_ID].masteryScore, 100);
+  assert.equal(r1.profile.simulationMastery[U1_S04_SKILL_ID].bestScore, 100);
+});
+
+// ---- Milestone 03 Regression Tests (M3-01 to M3-27) ----
+
+test('M3-01. rejects U1-S04 completion when any earlier stage is missing', () => {
+  const partial = makeCompletedU1S04Progress();
+  partial.completedStages = partial.completedStages.filter((s) => s !== 'concepts');
+  assert.equal(validateCourseCompletion(partial).valid, false);
+  assert.throws(() => completeSkillLearningPath(createDefaultGuestProfile(), partial));
+});
+
+test('M3-02. rejects duplicate stage entries masquerading as 10 stages', () => {
+  const dup = makeCompletedU1S04Progress();
+  dup.completedStages = [
+    'introduction',
+    'introduction',
+    'introduction',
+    'visual_learning',
+    'concepts',
+    'guided_practice',
+    'ai_simulation',
+    'challenge',
+    'real_mission',
+    'adaptive_test',
+  ];
+  assert.equal(countValidCompletedStages(dup), 8);
+  assert.equal(validateCourseCompletion(dup).valid, false);
+});
+
+test('M3-03. rejects unknown stage IDs inside completedStages', () => {
+  const bad = makeCompletedU1S04Progress();
+  bad.completedStages = [
+    ...U1_S04_ORDERED_STAGES.slice(0, 9),
+    'fake_bonus_stage' as SkillLearningProgress['currentStage'],
+  ];
+  assert.equal(validateCourseCompletion(bad).valid, false);
+});
+
+test('M3-04. rejects unregistered skill ID on completion', () => {
+  const bad = { ...makeCompletedU1S04Progress(), skillId: 'U9-S99' };
+  assert.equal(validateCourseCompletion(bad).valid, false);
+  assert.throws(() => completeSkillLearningPath(createDefaultGuestProfile(), bad));
+});
+
+test('M3-05. rejects invalid guided practice option IDs', () => {
+  const bad = makeCompletedU1S04Progress();
+  bad.guidedPracticeAnswers = { gp_1: 'forged_opt', gp_2: 'gp2_a' };
+  assert.equal(validateCourseCompletion(bad).valid, false);
+});
+
+test('M3-06. rejects too-short reflection text', () => {
+  const bad = { ...makeCompletedU1S04Progress(), reflectionText: 'ok' };
+  assert.equal(validateCourseCompletion(bad).valid, false);
+});
+
+test('M3-07. rejects missing or invalid mastery answer IDs', () => {
+  const bad = makeCompletedU1S04Progress();
+  bad.masteryAnswers = { m_q1: 'm1_a', m_q2: 'bogus', m_q3: 'm3_a' };
+  assert.equal(validateCourseCompletion(bad).valid, false);
+});
+
+test('M3-08. recomputes mastery score from actual answers (mixed correct/wrong)', () => {
+  const mixed = makeCompletedU1S04Progress();
+  mixed.masteryAnswers = { m_q1: 'm1_a', m_q2: 'm2_b', m_q3: 'm3_b' }; // 1 of 3 correct
+  mixed.adaptiveAnswerId = 'ad_best'; // +1 correct => 2 / 4 = 50%
+  mixed.masteryScore = 99; // forged
+  const course = getCourseDefinition(U1_S04_SKILL_ID)!;
+  assert.equal(computeCourseMasteryScore(course, mixed), 50);
+  const res = completeSkillLearningPath(createDefaultGuestProfile(), mixed);
+  assert.equal(res.recomputedMasteryScore, 50);
+  assert.equal(res.profile.skillLearningProgress[U1_S04_SKILL_ID].masteryScore, 50);
+});
+
+test('M3-09. getMaxReachableStageIndex locks future stages sequentially', () => {
+  const course = getCourseDefinition(U1_S04_SKILL_ID)!;
+  assert.equal(getMaxReachableStageIndex(course, []), 0);
+  assert.equal(getMaxReachableStageIndex(course, ['introduction']), 1);
+  assert.equal(getMaxReachableStageIndex(course, ['introduction', 'concepts']), 1); // gap blocks jump
+  assert.equal(
+    getMaxReachableStageIndex(course, ['introduction', 'visual_learning', 'concepts']),
+    3,
+  );
+});
+
+test('M3-10. countValidCompletedStages deduplicates and ignores unknown IDs', () => {
+  const raw = {
+    skillId: U1_S04_SKILL_ID,
+    completedStages: [
+      'introduction',
+      'introduction',
+      'not_a_real_stage',
+      'visual_learning',
+    ] as SkillLearningProgress['completedStages'],
+  };
+  assert.equal(countValidCompletedStages(raw), 2);
+});
+
+test('M3-11. Smart Room rejects observing NPC before ENTERED_ROOM', () => {
+  const sr = createInitialSmartRoomAttempt();
+  const after = selectAndObserveNpc(sr, 'moderator', 'en');
+  assert.equal(after.visitedNpcIds.length, 0);
+  assert.equal(after.state, 'ENTER_ROOM');
+});
+
+test('M3-12. Smart Room duplicate NPC observations do not satisfy 3-NPC requirement', () => {
+  let sr = enterSmartRoom(createInitialSmartRoomAttempt());
+  sr = selectAndObserveNpc(sr, 'moderator', 'en');
+  sr = selectAndObserveNpc(sr, 'moderator', 'en');
+  sr = selectAndObserveNpc(sr, 'moderator', 'en');
+  assert.equal(sr.visitedNpcIds.length, 1);
+  assert.equal(sr.state, 'OBSERVE_DISCUSSION');
+  assert.equal(canCompleteSmartRoom(sr), false);
+});
+
+test('M3-13. Smart Room ignores questions for unobserved NPCs or invalid question IDs', () => {
+  let sr = enterSmartRoom(createInitialSmartRoomAttempt());
+  sr = selectAndObserveNpc(sr, 'moderator', 'en');
+  sr = selectAndObserveNpc(sr, 'participant_a', 'en');
+  const beforeLen = sr.askedQuestionIds.length;
+  // participant_b not observed yet and wrong argument check precondition
+  sr = askSmartRoomDeterministicQuestion(sr, 'participant_b', 'pb_q_consequences', 'en');
+  assert.equal(sr.askedQuestionIds.length, beforeLen);
+  sr = selectAndObserveNpc(sr, 'participant_b', 'en');
+  sr = submitSeminarArgumentChecks(sr, {
+    arg_a_main: 'opt_a1',
+    arg_b_main: 'opt_b1',
+    arg_fact_vs_claim: 'opt_fc1',
+    arg_missing_info: 'opt_m1',
+  });
+  const afterInvalid = askSmartRoomDeterministicQuestion(sr, 'participant_a', 'nonexistent_q', 'en');
+  assert.equal(afterInvalid.askedQuestionIds.length, beforeLen);
+});
+
+test('M3-14. Smart Room enforces sequential preconditions on counterpoint, synthesis, and reflection', () => {
+  let sr = enterSmartRoom(createInitialSmartRoomAttempt());
+  sr = submitCounterpointResponse(sr, 'cp_revise_pilot');
+  assert.equal(sr.counterpointChoiceId, undefined);
+  sr = submitPerspectiveSynthesis(sr, 'syn_phased_hybrid', 'trying to skip ahead');
+  assert.equal(sr.synthesisChoiceId, undefined);
+  sr = submitSmartRoomReflections(sr, {
+    sr_ref_listening: 'sr_r1_both',
+    sr_ref_next: 'sr_r2_evidence',
+  });
+  assert.equal(Object.keys(sr.reflectionAnswers).length, 0);
+});
+
+test('M3-15. completeSmartRoomAndAwardXp rejects wrong scenario ID and ignores forged assessment', () => {
+  const p = createDefaultGuestProfile();
+  const wrong = { ...makeValidSmartRoomAttempt(), scenarioId: 'fake_room' };
+  assert.throws(() =>
+    completeSmartRoomAndAwardXp(p, wrong, 180, SMART_ROOM_SEMINAR_META.skillIds),
+  );
+
+  const valid = makeValidSmartRoomAttempt({ strong: false, secondQuestion: false });
+  const forged = {
+    ...valid,
+    assessment: {
+      scenarioId: SMART_ROOM_SEMINAR_ID,
+      overallScore: 100,
+      dimensions: [],
+      strengths: [],
+      improvements: [],
+      methodNote: { bn: '', en: '' },
+    },
+  };
+  const res = completeSmartRoomAndAwardXp(p, forged, 180, SMART_ROOM_SEMINAR_META.skillIds);
+  assert.ok(res.assessment && res.assessment.overallScore < 100);
+});
+
+test('M3-16. completeSmartRoomAndAwardXp returns explicit first_completion then already_awarded status', () => {
+  const p = createDefaultGuestProfile();
+  const sr = makeValidSmartRoomAttempt({ strong: true });
+  const r1 = completeSmartRoomAndAwardXp(p, sr, 180, SMART_ROOM_SEMINAR_META.skillIds);
+  assert.equal(r1.status, 'first_completion');
+  assert.equal(r1.xpNewlyAwarded, 180);
+
+  const r2 = completeSmartRoomAndAwardXp(r1.profile, sr, 180, SMART_ROOM_SEMINAR_META.skillIds);
+  assert.equal(r2.status, 'already_awarded');
+  assert.equal(r2.xpNewlyAwarded, 0);
+});
+
+test('M3-17. completeSkillLearningPath returns explicit first_completion then already_awarded status', () => {
   const p = createDefaultGuestProfile();
   const done = makeCompletedU1S04Progress();
-  const r1 = completeSkillLearningPath(p, done, U1_S04_XP_REWARD);
-  assert.equal(r1.profile.skillLearningProgress[U1_S04_SKILL_ID].masteryScore, 90);
-  assert.equal(r1.profile.simulationMastery[U1_S04_SKILL_ID].bestScore, 90);
+  const r1 = completeSkillLearningPath(p, done);
+  assert.equal(r1.status, 'first_completion');
+  assert.equal(r1.xpNewlyAwarded, U1_S04_XP_REWARD);
+
+  const r2 = completeSkillLearningPath(r1.profile, done);
+  assert.equal(r2.status, 'already_awarded');
+  assert.equal(r2.xpNewlyAwarded, 0);
 });
+
+test('M3-18. rejected completion throws and never mutates input profile', () => {
+  const p = createDefaultGuestProfile();
+  const snapXp = p.xp;
+  const incomplete = makeCompletedU5S01Progress();
+  incomplete.completedStages = ['introduction', 'visual_learning'];
+  assert.throws(() => completeSkillLearningPath(p, incomplete));
+  assert.equal(p.xp, snapXp);
+  assert.equal(p.xpTransactions.length, 0);
+});
+
+test('M3-19. COURSE_REGISTRY registers both U1-S04 and U5-S01 cleanly', () => {
+  const courses = getRegisteredCourses();
+  assert.ok(courses.length >= 2);
+  assert.ok(COURSE_REGISTRY[U1_S04_SKILL_ID]);
+  assert.ok(COURSE_REGISTRY[U5_S01_SKILL_ID]);
+  assert.equal(COURSE_REGISTRY[U1_S04_SKILL_ID].visualType, 'flow_map');
+  assert.equal(COURSE_REGISTRY[U5_S01_SKILL_ID].visualType, 'tap_3d_lab');
+});
+
+test('M3-20. U5-S01 defines 3 distinct taps and all 7 safe awareness components', () => {
+  assert.deepEqual(TAP_MODEL_ORDER, ['twist_tap', 'lever_mixer', 'sensor_tap']);
+  for (const id of TAP_MODEL_ORDER) {
+    assert.ok(TAP_MODELS[id].components.length >= 4);
+  }
+  for (const part of [
+    'base',
+    'spout',
+    'handle',
+    'lever',
+    'aerator',
+    'hot_cold_mark',
+    'sensor_window',
+  ] as const) {
+    assert.ok(TAP_COMPONENTS[part].safetyTip.en.length > 10);
+  }
+});
+
+test('M3-21. U5-S01 curriculum status is available and U5 universe is in_development', () => {
+  const u5 = INTELLIGENCE_UNIVERSES.find((u) => u.id === 'U5');
+  const u5s01 = SKILLS.find((s) => s.id === U5_S01_SKILL_ID);
+  assert.equal(u5?.status, 'in_development');
+  assert.equal(u5s01?.status, 'available');
+  assert.equal(u5s01?.recommendedStages.length, 10);
+});
+
+test('M3-22. U5-S01 validates all 10 stages, awards 130 XP once, and unlocks skill_u5_s01_master', () => {
+  const p = createDefaultGuestProfile();
+  const done = makeCompletedU5S01Progress();
+  const r1 = completeSkillLearningPath(p, done);
+  assert.equal(r1.status, 'first_completion');
+  assert.equal(r1.xpNewlyAwarded, U5_S01_XP_REWARD);
+  assert.equal(r1.recomputedMasteryScore, 100);
+  assert.ok(r1.profile.unlockedAchievementIds.includes('skill_u5_s01_master'));
+
+  const r2 = completeSkillLearningPath(r1.profile, done);
+  assert.equal(r2.status, 'already_awarded');
+  assert.equal(r2.xpNewlyAwarded, 0);
+  assert.equal(r2.profile.xp, U5_S01_XP_REWARD);
+});
+
+test('M3-23. U5-S01 rejects forged partial completion missing lab/adaptive answers', () => {
+  const partial = makeCompletedU5S01Progress();
+  partial.adaptiveAnswerId = undefined;
+  assert.equal(validateCourseCompletion(partial).valid, false);
+  assert.throws(() => completeSkillLearningPath(createDefaultGuestProfile(), partial));
+});
+
+test('M3-24. persistence sanitizes malformed activeShopSession product, node, and events', () => {
+  const raw = JSON.stringify({
+    schemaVersion: 2,
+    activeShopSession: {
+      attempt: {
+        attemptId: 's_1',
+        missionId: FIRST_SHOP_MISSION.id,
+        state: 'INVALID_STATE',
+        selectedProductId: 'fake_product',
+        events: [
+          { type: 'ENTERED_SHOP', timestamp: '2026-01-01' },
+          { type: 'HACKED_EVENT', timestamp: '2026-01-01' },
+        ],
+        reflectionAnswers: { bad_q: 'x' },
+        challengeAnswers: {},
+      },
+      currentNodeId: 'nonexistent_node',
+      chatLog: [],
+    },
+  });
+  const res = migrateAndValidateProfile(raw);
+  assert.equal(res.profile.activeShopSession?.attempt.selectedProductId, undefined);
+  assert.equal(res.profile.activeShopSession?.currentNodeId, 'root');
+  assert.equal(res.profile.activeShopSession?.attempt.events.length, 1);
+  assert.equal(res.profile.activeShopSession?.attempt.state, 'ENTER_SHOP');
+});
+
+test('M3-25. persistence clamps tampered Smart Room attempt with duplicate NPCs and fake COMPLETED state', () => {
+  const raw = JSON.stringify({
+    schemaVersion: 2,
+    activeSmartRoomAttempt: {
+      attemptId: 'sr_tampered',
+      scenarioId: SMART_ROOM_SEMINAR_ID,
+      state: 'COMPLETED',
+      activeNpcId: 'moderator',
+      visitedNpcIds: ['moderator', 'moderator', 'ghost_npc'],
+      events: [{ type: 'ENTERED_ROOM', timestamp: '2026-01-01' }],
+      askedQuestionIds: ['pa_q_evidence'],
+      chatHistory: [],
+      argumentChecks: {},
+      argumentDraft: { mainPoint: '', supportingReason: '', exampleOrEvidence: '', conclusion: '' },
+      reflectionAnswers: {},
+    },
+  });
+  const res = migrateAndValidateProfile(raw);
+  const clamped = res.profile.activeSmartRoomAttempt;
+  assert.ok(clamped !== null);
+  assert.deepEqual(clamped.visitedNpcIds, ['moderator']);
+  assert.deepEqual(clamped.askedQuestionIds, []);
+  assert.equal(clamped.state, 'OBSERVE_DISCUSSION');
+  assert.equal(clamped.completedAt, undefined);
+});
+
+test('M3-26. persistence sanitizes malformed skillLearningProgress with duplicates and unknown stages', () => {
+  const sanitized = sanitizeSkillLearningProgress(U5_S01_SKILL_ID, {
+    skillId: U5_S01_SKILL_ID,
+    currentStage: 'adaptive_test',
+    completedStages: ['introduction', 'introduction', 'fake_stage', 'concepts'],
+    guidedPracticeAnswers: { u5_gp_1: 'forged' },
+    masteryAnswers: { u5_m_q1: 'u5_m1_sensor', u5_m_q2: 'bogus' },
+    masteryScore: 100,
+  });
+  assert.ok(sanitized !== null);
+  // Strict sequential sanitizer drops out-of-order 'concepts' when 'visual_learning' is missing
+  assert.deepEqual(sanitized.completedStages, ['introduction']);
+  assert.equal(sanitized.currentStage, 'visual_learning');
+  assert.deepEqual(sanitized.guidedPracticeAnswers, {});
+  assert.deepEqual(sanitized.masteryAnswers, { u5_m_q1: 'u5_m1_sensor' });
+  assert.equal(sanitized.masteryScore, null);
+});
+
+test('M3-27. valid completed U1-S04 and U5-S01 courses round-trip through persistence cleanly', () => {
+  let p = createDefaultGuestProfile();
+  p = completeSkillLearningPath(p, makeCompletedU1S04Progress()).profile;
+  p = completeSkillLearningPath(p, makeCompletedU5S01Progress()).profile;
+  const reloaded = migrateAndValidateProfile(JSON.stringify(p));
+  assert.equal(reloaded.warning, null);
+  assert.equal(countValidCompletedStages(reloaded.profile.skillLearningProgress[U1_S04_SKILL_ID]), 10);
+  assert.equal(countValidCompletedStages(reloaded.profile.skillLearningProgress[U5_S01_SKILL_ID]), 10);
+  assert.equal(reloaded.profile.xp, U1_S04_XP_REWARD + U5_S01_XP_REWARD);
+});
+

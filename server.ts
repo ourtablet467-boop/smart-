@@ -12,16 +12,56 @@ const isProduction = process.env.NODE_ENV === 'production';
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-helium';
 const REQUEST_TIMEOUT_MS = 18_000;
 
-// In-memory rate limiter (per IP, sliding 60s window)
+// In-memory rate limiter (per client key, sliding 60s window, bounded size)
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
+const RATE_LIMIT_MAX_TRACKED_KEYS = 2_000;
 const ipHits = new Map<string, number[]>();
 
 let lastLiveSuccessAt: string | null = null;
 let lastServiceError: string | null = null;
 
+const VALID_SMART_ROOM_STAGES = new Set([
+  'NOT_STARTED',
+  'ENTER_ROOM',
+  'OBSERVE_DISCUSSION',
+  'IDENTIFY_ARGUMENTS',
+  'QUESTION_PARTICIPANT',
+  'PRESENT_ARGUMENT',
+  'RESPOND_TO_COUNTERPOINT',
+  'CONNECT_PERSPECTIVES',
+  'REFLECTION',
+  'COMPLETED',
+]);
+
+function pruneRateLimitStore(now: number): void {
+  for (const [key, timestamps] of ipHits.entries()) {
+    const active = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+    if (active.length === 0) ipHits.delete(key);
+    else ipHits.set(key, active);
+  }
+  // Hard cap to prevent unbounded memory growth under spoofed floods
+  if (ipHits.size > RATE_LIMIT_MAX_TRACKED_KEYS) {
+    const overflow = ipHits.size - RATE_LIMIT_MAX_TRACKED_KEYS;
+    let removed = 0;
+    for (const key of ipHits.keys()) {
+      ipHits.delete(key);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+
+function getRateLimitKey(req: express.Request): string {
+  // Express req.ip only honors X-Forwarded-For when TRUST_PROXY is explicitly enabled
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
+  if (ipHits.size > 250) {
+    pruneRateLimitStore(now);
+  }
   const hits = (ipHits.get(ip) ?? []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
   if (hits.length >= RATE_LIMIT_MAX_REQUESTS) {
     ipHits.set(ip, hits);
@@ -31,6 +71,9 @@ function isRateLimited(ip: string): boolean {
   ipHits.set(ip, hits);
   return false;
 }
+
+const cleanupTimer = setInterval(() => pruneRateLimitStore(Date.now()), RATE_LIMIT_WINDOW_MS);
+cleanupTimer.unref?.();
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -67,20 +110,35 @@ async function runInteractionWithTimeout(
   input: string,
   systemInstruction: string,
 ): Promise<string> {
-  const callPromise = client.interactions.create({
-    model: GEMINI_MODEL,
-    input,
-    system_instruction: systemInstruction,
-    generation_config: { thinking_level: 'low' },
-    store: false,
-  });
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => reject(new Error('Gemini request timed out')), REQUEST_TIMEOUT_MS);
-  });
+  try {
+    const callPromise = client.interactions.create(
+      {
+        model: GEMINI_MODEL,
+        input,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      },
+      { signal: controller.signal } as unknown as undefined,
+    );
 
-  const interaction = await Promise.race([callPromise, timeoutPromise]);
-  return interaction.output_text?.trim() ?? '';
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('Gemini request timed out'));
+      }, REQUEST_TIMEOUT_MS);
+    });
+
+    const interaction = await Promise.race([callPromise, timeoutPromise]);
+    return interaction.output_text?.trim() ?? '';
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 const SMART_ROOM_NPC_PROMPTS: Record<string, string> = {
@@ -106,7 +164,14 @@ const SMART_ROOM_NPC_PROMPTS: Record<string, string> = {
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
+  // Explicit trusted proxy configuration; disabled by default unless configured by hosting env
+  const trustProxyEnv = process.env.TRUST_PROXY?.trim();
+  if (trustProxyEnv) {
+    const parsedHops = Number(trustProxyEnv);
+    app.set('trust proxy', Number.isInteger(parsedHops) && parsedHops >= 0 ? parsedHops : trustProxyEnv);
+  } else {
+    app.set('trust proxy', false);
+  }
   app.use(express.json({ limit: '32kb' }));
 
   // Honest AI status check: distinguishes configured key vs verified live call vs unavailable
@@ -129,8 +194,7 @@ async function startServer() {
 
   // 1. Contextual Shopkeeper AI Roleplay route (strictly server-side)
   app.post('/api/ai/dialogue', async (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(ip)) {
+    if (isRateLimited(getRateLimitKey(req))) {
       res.status(429).json({
         ok: false,
         source: 'unavailable',
@@ -218,8 +282,7 @@ async function startServer() {
 
   // 2. Smart Room Multi-NPC Roleplay route
   app.post('/api/ai/smart-room', async (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(ip)) {
+    if (isRateLimited(getRateLimitKey(req))) {
       res.status(429).json({
         ok: false,
         source: 'unavailable',
@@ -260,8 +323,10 @@ async function startServer() {
     }
 
     const language = body.language === 'en' ? 'en' : 'bn';
-    const currentStage =
-      typeof body.currentStage === 'string' ? body.currentStage.trim().slice(0, 50) : 'QUESTION_PARTICIPANT';
+    const rawStage = typeof body.currentStage === 'string' ? body.currentStage.trim() : '';
+    const currentStage = VALID_SMART_ROOM_STAGES.has(rawStage)
+      ? rawStage
+      : 'QUESTION_PARTICIPANT';
     const safeHistory = sanitizeHistory(body.history);
 
     const systemInstruction = [
@@ -307,8 +372,7 @@ async function startServer() {
 
   // 3. Qualitative Argument Feedback (strictly separated from rule-based XP & scores)
   app.post('/api/ai/argument-feedback', async (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(ip)) {
+    if (isRateLimited(getRateLimitKey(req))) {
       res.status(429).json({
         ok: false,
         source: 'unavailable',

@@ -1,0 +1,189 @@
+import type { CourseDefinition, LearningStageId } from '../types/domain';
+import {
+  U1_S04_ADAPTIVE_SCENARIO,
+  U1_S04_CHALLENGE,
+  U1_S04_CONCEPTS,
+  U1_S04_FLOW_NODES,
+  U1_S04_GUIDED_EXERCISES,
+  U1_S04_INTRO_POINTS,
+  U1_S04_MASTERY_QUESTIONS,
+  U1_S04_ORDERED_STAGES,
+  U1_S04_SIMULATION_CHOICES,
+  U1_S04_SKILL_ID,
+  U1_S04_XP_REWARD,
+} from './u1s04LearningContent';
+import {
+  U5_S01_ADAPTIVE_SCENARIO,
+  U5_S01_CHALLENGE,
+  U5_S01_CONCEPTS,
+  U5_S01_GUIDED_EXERCISES,
+  U5_S01_INTRO_POINTS,
+  U5_S01_MASTERY_QUESTIONS,
+  U5_S01_ORDERED_STAGES,
+  U5_S01_SIMULATION_OPTIONS,
+  U5_S01_SKILL_ID,
+  U5_S01_VISUAL_NODES,
+  U5_S01_XP_REWARD,
+} from './u5s01LearningContent';
+
+export const OFFICIAL_LEARNING_STAGES: LearningStageId[] = [
+  'introduction',
+  'visual_learning',
+  'concepts',
+  'guided_practice',
+  'ai_simulation',
+  'challenge',
+  'real_mission',
+  'mastery_test',
+  'reflection',
+  'adaptive_test',
+];
+
+export const OFFICIAL_STAGE_SET = new Set<LearningStageId>(OFFICIAL_LEARNING_STAGES);
+
+export const COURSE_REGISTRY: Record<string, CourseDefinition> = {
+  [U1_S04_SKILL_ID]: {
+    skillId: U1_S04_SKILL_ID,
+    universeId: 'U1',
+    domain: 'social_psychological',
+    title: {
+      bn: 'প্রশ্ন ও ফলো-আপ কৌশল (১০-ধাপের কোর্স)',
+      en: 'Questioning & Follow-up Techniques (10-Stage Path)',
+    },
+    subtitle: {
+      bn: 'সংলাপের মানচিত্র, ৭টি মূল ধারণা, অনুশীলন, সিমুলেশন ও মাস্টারি টেস্ট',
+      en: 'Interactive conversation map, 7 core concepts, practice, simulation & mastery check',
+    },
+    shortDescription: {
+      bn: 'ইন্টারেক্টিভ কনভারসেশন ম্যাপ, ৭টি মূল ধারণা, অনুশীলন, সিমুলেশন, মাস্টারি টেস্ট এবং স্মার্ট রুম সংযোগসহ সম্পূর্ণ কোর্স।',
+      en: 'Complete 10-stage curriculum module with an interactive conversation map, guided practice, simulation, mastery check, reflection, and Smart Room bridge.',
+    },
+    status: 'available',
+    xpReward: U1_S04_XP_REWARD,
+    achievementId: 'skill_u1_s04_master',
+    orderedStages: [...U1_S04_ORDERED_STAGES],
+    minReflectionLength: 8,
+    visualType: 'flow_map',
+    simulationType: 'shop_dialogue',
+    introPoints: U1_S04_INTRO_POINTS,
+    visualNodes: U1_S04_FLOW_NODES,
+    concepts: U1_S04_CONCEPTS,
+    guidedExercises: U1_S04_GUIDED_EXERCISES,
+    simulationPrompt: {
+      bn: 'দোকানদারের একটি উত্তরের পর কোন ফলো-আপ প্রশ্নটি করবেন?',
+      en: 'Choose the follow-up question after hearing Rahim Chacha’s update.',
+    },
+    simulationOptions: U1_S04_SIMULATION_CHOICES,
+    challenge: U1_S04_CHALLENGE,
+    realMission: {
+      heading: {
+        bn: 'নিরাপদ ও ঐচ্ছিক বাস্তব অনুশীলন (স্ব-প্রতিবেদিত)',
+        en: 'Optional, Safe Real-World Practice (Self-Reported)',
+      },
+      description: {
+        bn: 'পরিচিত কোনো বন্ধু বা পরিবারের সদস্যের সাথে কথা বলার সময় ১টি স্পষ্ট ফলো-আপ প্রশ্ন অনুশীলন করুন। অপরিচিত কারো সাথে কথা বলা, কেনাকাটা, GPS বা ছবি প্রমাণ বাধ্যতামূলক নয়।',
+        en: 'Practise asking one thoughtful follow-up question during a safe conversation with a family member or friend. No strangers, purchases, GPS, or photo proof required.',
+      },
+      notePlaceholder: {
+        bn: 'ঐচ্ছিক নোট: কী প্রশ্ন অনুশীলন করতে চান?',
+        en: 'Optional note: what follow-up will you try?',
+      },
+      safetyNotice: {
+        bn: 'অপরিচিত কারো সাথে যোগাযোগ বা কোনো তথ্য আপলোড করা বাধ্যতামূলক নয়।',
+        en: 'Do not approach strangers or share location/photos.',
+      },
+      confirmLabel: {
+        bn: 'এটি ঐচ্ছিক ও স্ব-প্রতিবেদিত হিসেবে সংরক্ষিত থাকবে।',
+        en: 'I understand this is optional and self-reported.',
+      },
+    },
+    masteryQuestions: U1_S04_MASTERY_QUESTIONS,
+    reflectionPrompt: {
+      bn: 'কোন ধরনের প্রশ্ন আপনার কাছে সবচেয়ে কার্যকর মনে হয়েছে এবং পরবর্তীতে কী ভিন্নভাবে জিজ্ঞাসা করবেন?',
+      en: 'Which question types worked best for you, and what opportunity will you handle differently next time?',
+    },
+    reflectionPlaceholder: {
+      bn: 'কমপক্ষে এক বাক্যে আপনার প্রতিফলন লিখুন…',
+      en: 'Write at least one concise sentence…',
+    },
+    adaptiveScenario: U1_S04_ADAPTIVE_SCENARIO,
+    bridgeToSmartRoom: true,
+  },
+  [U5_S01_SKILL_ID]: {
+    skillId: U5_S01_SKILL_ID,
+    universeId: 'U5',
+    domain: 'practical',
+    title: {
+      bn: 'ট্যাপ ও পানির কল ব্যবস্থা (১০-ধাপের ৩ডি কোর্স)',
+      en: 'Tap & Faucet Systems (10-Stage 3D Practical Lab)',
+    },
+    subtitle: {
+      bn: 'টুইস্ট, লিভার মিক্সার ও সেন্সর কল — ৩ডি পর্যবেক্ষণ ও নিরাপদ ব্যবহার',
+      en: 'Twist, lever mixer & touchless sensor taps — 3D exploration & safe recognition',
+    },
+    shortDescription: {
+      bn: '৩ডি ওয়াশবেসিনে তিনটি ভিন্ন ধরনের কল, দৃশ্যমান অংশ, লাল/নীল চিহ্ন, সেন্সর জানালা ও নিরাপদ সিমুলেশনসহ প্রথম পূর্ণ ব্যবহারিক বুদ্ধিমত্তা কোর্স।',
+      en: 'First complete Practical Intelligence course featuring a 3D washbasin lab with three interactive tap types, raycast component inspection, simulated flow, and safe awareness.',
+    },
+    status: 'available',
+    xpReward: U5_S01_XP_REWARD,
+    achievementId: 'skill_u5_s01_master',
+    orderedStages: [...U5_S01_ORDERED_STAGES],
+    minReflectionLength: 8,
+    visualType: 'tap_3d_lab',
+    simulationType: 'tap_3d_sim',
+    introPoints: U5_S01_INTRO_POINTS,
+    visualNodes: U5_S01_VISUAL_NODES,
+    concepts: U5_S01_CONCEPTS,
+    guidedExercises: U5_S01_GUIDED_EXERCISES,
+    simulationPrompt: {
+      bn: '৩ডি ল্যাবে কল ও অংশ নির্বাচন করুন, পানির প্রবাহ সিমুলেট করুন এবং নিচের নিরাপদ পদক্ষেপটি বেছে নিন:',
+      en: 'Inspect the 3D taps, test simulated water flow, and select the safest practical control step below:',
+    },
+    simulationOptions: U5_S01_SIMULATION_OPTIONS,
+    challenge: U5_S01_CHALLENGE,
+    realMission: {
+      heading: {
+        bn: 'নিরাপদ ও ঐচ্ছিক গৃহস্থালি পর্যবেক্ষণ (স্ব-প্রতিবেদিত)',
+        en: 'Optional, Safe Home Tap Observation (Self-Reported)',
+      },
+      description: {
+        bn: 'বাড়ির পরিচিত একটি কল শুধু দেখে চিনুন: এটি কোন ধরনের কল (টুইস্ট, লিভার না সেন্সর) এবং কোন অংশগুলো (স্পাউট, হ্যান্ডেল/লিভার, অ্যারেটর) দেখা যাচ্ছে। কল খোলা, মেরামত, গরম পানি পরীক্ষা, ছবি তোলা বা GPS বাধ্যতামূলক নয়।',
+        en: 'Visually observe a familiar tap at home: note its general type and visible parts (spout, handle/lever, base, aerator). Do NOT disassemble, repair, test hot water, take photos, or share location.',
+      },
+      notePlaceholder: {
+        bn: 'ঐচ্ছিক নোট: আপনি কী ধরনের কল ও অংশ চিনতে পারলেন?',
+        en: 'Optional note: which tap type and parts did you notice?',
+      },
+      safetyNotice: {
+        bn: 'অপরিচিত বা ত্রুটিপূর্ণ সরঞ্জাম দেখলে একজন দায়িত্বপ্রাপ্ত বড়জন বা টেকনিশিয়ানের তত্ত্বাবধান নিন।',
+        en: 'An appropriate adult should supervise any interaction with unfamiliar equipment.',
+      },
+      confirmLabel: {
+        bn: 'এটি ঐচ্ছিক, নিরাপদ ও স্ব-প্রতিবেদিত হিসেবে সংরক্ষিত থাকবে।',
+        en: 'I understand this observation is optional and self-reported.',
+      },
+    },
+    masteryQuestions: U5_S01_MASTERY_QUESTIONS,
+    reflectionPrompt: {
+      bn: 'কোন অংশ বা কলের ধরন চিনতে শুরুতে কঠিন লেগেছিল এবং এখন আপনি কোনটি সঠিকভাবে শনাক্ত করতে পারবেন?',
+      en: 'Which tap type or component felt hardest at first, and what can you now identify accurately?',
+    },
+    reflectionPlaceholder: {
+      bn: 'কমপক্ষে এক বাক্যে আপনার প্রতিফলন লিখুন…',
+      en: 'Write at least one concise sentence…',
+    },
+    adaptiveScenario: U5_S01_ADAPTIVE_SCENARIO,
+    bridgeToSmartRoom: false,
+  },
+};
+
+export function getCourseDefinition(skillId: string): CourseDefinition | null {
+  return Object.prototype.hasOwnProperty.call(COURSE_REGISTRY, skillId)
+    ? COURSE_REGISTRY[skillId]
+    : null;
+}
+
+export function getRegisteredCourses(): CourseDefinition[] {
+  return Object.values(COURSE_REGISTRY);
+}

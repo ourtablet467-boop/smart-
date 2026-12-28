@@ -1,49 +1,38 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Lock, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getCourseDefinition } from '../data/courseRegistry';
 import { LEARNING_STAGES } from '../data/curriculum';
 import {
-  U1_S04_ADAPTIVE_SCENARIO,
-  U1_S04_CHALLENGE,
-  U1_S04_CONCEPTS,
-  U1_S04_FLOW_NODES,
-  U1_S04_GUIDED_EXERCISES,
-  U1_S04_INTRO_POINTS,
-  U1_S04_MASTERY_QUESTIONS,
-  U1_S04_ORDERED_STAGES,
-  U1_S04_SIMULATION_CHOICES,
-  U1_S04_SKILL_ID,
-  U1_S04_XP_REWARD,
-} from '../data/u1s04LearningContent';
+  countValidCompletedStages,
+  createInitialCourseProgress,
+  getMaxReachableStageIndex,
+  getUniqueValidCompletedStages,
+  isCourseStageRequirementMet,
+} from '../game/skillCourseEngine';
 import { askShopkeeperAi } from '../services/aiService';
-import type { Language, LearningStageId, SkillLearningProgress } from '../types/domain';
+import type {
+  CompletionAwardResult,
+  Language,
+  LearningStageId,
+  SkillLearningProgress,
+  TapComponentId,
+  TapTypeId,
+} from '../types/domain';
+import TapLabScene from '../world/TapLabScene';
 
 interface SkillLearningPlayerProps {
+  courseId: string;
   language: Language;
   initialProgress?: SkillLearningProgress;
   aiConfigured: boolean;
   onSaveProgress: (progress: SkillLearningProgress) => void;
-  onCompleteSkill: (progress: SkillLearningProgress) => { xpNewlyAwarded: number };
+  onCompleteSkill: (progress: SkillLearningProgress) => CompletionAwardResult;
   onOpenSmartRoom: () => void;
   onClose: () => void;
 }
 
-function makeInitialProgress(): SkillLearningProgress {
-  return {
-    skillId: U1_S04_SKILL_ID,
-    currentStage: 'introduction',
-    completedStages: [],
-    guidedPracticeAnswers: {},
-    masteryAnswers: {},
-    reflectionText: '',
-    realMissionNote: '',
-    realMissionConfirmed: false,
-    masteryScore: null,
-    xpAwarded: 0,
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 export function SkillLearningPlayer({
+  courseId,
   language,
   initialProgress,
   aiConfigured,
@@ -52,101 +41,177 @@ export function SkillLearningPlayer({
   onOpenSmartRoom,
   onClose,
 }: SkillLearningPlayerProps) {
-  const [progress, setProgress] = useState<SkillLearningProgress>(
-    () => initialProgress ?? makeInitialProgress(),
+  const course = getCourseDefinition(courseId);
+
+  const [progress, setProgress] = useState<SkillLearningProgress>(() => {
+    if (initialProgress && initialProgress.skillId === courseId) {
+      return initialProgress;
+    }
+    return createInitialCourseProgress(courseId);
+  });
+
+  const [selectedVisualId, setSelectedVisualId] = useState<string>(() =>
+    course?.visualNodes[0]?.id ?? '',
   );
-  const [selectedFlowId, setSelectedFlowId] = useState<string>('followup');
   const [customAiQ, setCustomAiQ] = useState('');
   const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
-  const [xpAwardedMsg, setXpAwardedMsg] = useState<number | null>(null);
+
+  // Tap 3D lab interactive state (used only when visualType === 'tap_3d_lab' or simulationType === 'tap_3d_sim')
+  const [selectedTapId, setSelectedTapId] = useState<TapTypeId>('twist_tap');
+  const [selectedComponentId, setSelectedComponentId] = useState<TapComponentId | null>(null);
+  const [waterFlow, setWaterFlow] = useState<Record<TapTypeId, boolean>>({
+    twist_tap: false,
+    lever_mixer: false,
+    sensor_tap: false,
+  });
+  const [mixerSide, setMixerSide] = useState<'cold' | 'neutral'>('cold');
+
+  // Honest completion feedback state
+  const [completionResult, setCompletionResult] = useState<CompletionAwardResult | null>(null);
 
   useEffect(() => {
+    if (!course) return;
     onSaveProgress({ ...progress, updatedAt: new Date().toISOString() });
-  }, [progress, onSaveProgress]);
+  }, [progress, course, onSaveProgress]);
 
-  const stageMeta = LEARNING_STAGES.find((s) => s.id === progress.currentStage) ?? LEARNING_STAGES[0];
-  const stageIdx = U1_S04_ORDERED_STAGES.indexOf(progress.currentStage);
+  if (!course) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#070B18] p-6 text-slate-100"
+      >
+        <div className="max-w-md rounded-2xl border border-rose-500/40 bg-[#0F1629] p-6 text-center space-y-4">
+          <AlertTriangle className="mx-auto h-8 w-8 text-rose-400" />
+          <h2 className="text-lg font-bold text-white">
+            {language === 'bn' ? 'কোর্সটি খুঁজে পাওয়া যায়নি' : 'Course not registered'}
+          </h2>
+          <p className="text-xs text-slate-300">
+            {language === 'bn'
+              ? `কোর্স আইডি "${courseId}" এই বিল্ডে এখনও নিবন্ধিত নয়।`
+              : `Course ID "${courseId}" is not registered in this build.`}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white"
+          >
+            {language === 'bn' ? 'ফিরুন' : 'Close'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const markStageDone = (stage: LearningStageId, extra?: Partial<SkillLearningProgress>) => {
+  const stageMeta =
+    LEARNING_STAGES.find((s) => s.id === progress.currentStage) ?? LEARNING_STAGES[0];
+  const stageIdx = Math.max(0, course.orderedStages.indexOf(progress.currentStage));
+  const uniqueCompleted = getUniqueValidCompletedStages(progress.completedStages, course);
+  const completedCount = countValidCompletedStages(progress);
+  const maxReachableIdx = getMaxReachableStageIndex(course, uniqueCompleted);
+
+  const canAdvanceCurrent = isCourseStageRequirementMet(course, progress, progress.currentStage);
+
+  const recordLabInteraction = (tag: string) => {
     setProgress((prev) => {
-      const nextCompleted = prev.completedStages.includes(stage)
-        ? prev.completedStages
-        : [...prev.completedStages, stage];
+      const existing = prev.labInteractions ?? [];
+      if (existing.includes(tag)) return prev;
       return {
         ...prev,
-        ...extra,
-        completedStages: nextCompleted,
+        labInteractions: [...existing, tag].slice(0, 60),
         updatedAt: new Date().toISOString(),
       };
     });
   };
 
-  const canAdvanceFromCurrent = (): boolean => {
-    switch (progress.currentStage) {
-      case 'guided_practice':
-        return U1_S04_GUIDED_EXERCISES.every((ex) => Boolean(progress.guidedPracticeAnswers[ex.id]));
-      case 'ai_simulation':
-        return Boolean(progress.simulationChoiceId);
-      case 'challenge':
-        return Boolean(progress.challengeQuestionId);
-      case 'real_mission':
-        return true; // Optional safe practice — never forces real-world risk or GPS
-      case 'mastery_test':
-        return U1_S04_MASTERY_QUESTIONS.every((q) => Boolean(progress.masteryAnswers[q.id]));
-      case 'reflection':
-        return progress.reflectionText.trim().length >= 8;
-      case 'adaptive_test':
-        return Boolean(progress.adaptiveAnswerId);
-      default:
-        return true;
-    }
+  const handleSelectTap = (tapId: TapTypeId) => {
+    setSelectedTapId(tapId);
+    setSelectedComponentId(null);
+    recordLabInteraction(`tap:${tapId}`);
+  };
+
+  const handleSelectComponent = (tapId: TapTypeId, componentId: TapComponentId) => {
+    setSelectedTapId(tapId);
+    setSelectedComponentId(componentId);
+    recordLabInteraction(`comp:${tapId}:${componentId}`);
+  };
+
+  const handleToggleWater = (tapId: TapTypeId) => {
+    setWaterFlow((prev) => {
+      const next = !prev[tapId];
+      if (next) recordLabInteraction(`flow:${tapId}`);
+      return { ...prev, [tapId]: next };
+    });
+  };
+
+  const handleToggleMixerSide = (side: 'cold' | 'neutral') => {
+    setMixerSide(side);
+    recordLabInteraction(`mixer_side:${side}`);
   };
 
   const handleNext = () => {
-    if (!canAdvanceFromCurrent()) return;
-    markStageDone(progress.currentStage);
-    if (stageIdx < U1_S04_ORDERED_STAGES.length - 1) {
-      setProgress((prev) => ({
-        ...prev,
-        currentStage: U1_S04_ORDERED_STAGES[stageIdx + 1],
-      }));
-    }
+    if (!canAdvanceCurrent) return;
+    setCompletionResult(null);
+    const nextCompleted = uniqueCompleted.includes(progress.currentStage)
+      ? uniqueCompleted
+      : [...uniqueCompleted, progress.currentStage];
+    const nextIdx = Math.min(course.orderedStages.length - 1, stageIdx + 1);
+    setProgress((prev) => ({
+      ...prev,
+      completedStages: nextCompleted,
+      currentStage: course.orderedStages[nextIdx],
+      updatedAt: new Date().toISOString(),
+    }));
   };
 
   const handlePrev = () => {
     if (stageIdx > 0) {
+      setCompletionResult(null);
       setProgress((prev) => ({
         ...prev,
-        currentStage: U1_S04_ORDERED_STAGES[stageIdx - 1],
+        currentStage: course.orderedStages[stageIdx - 1],
       }));
     }
   };
 
-  const handleFinalizeSkill = () => {
-    if (!canAdvanceFromCurrent()) return;
-    const allTen = Array.from(new Set([...progress.completedStages, ...U1_S04_ORDERED_STAGES]));
-    const masteryCorrect = U1_S04_MASTERY_QUESTIONS.filter((q) => {
-      const picked = progress.masteryAnswers[q.id];
-      return q.options.find((o) => o.id === picked)?.isCorrect === true;
-    }).length;
-    const adaptiveCorrect = U1_S04_ADAPTIVE_SCENARIO.options.find(
-      (o) => o.id === progress.adaptiveAnswerId,
-    )?.isCorrect
-      ? 1
-      : 0;
-    const computedScore = Math.round(((masteryCorrect + adaptiveCorrect) / (U1_S04_MASTERY_QUESTIONS.length + 1)) * 100);
+  const handleSelectStageChip = (targetStage: LearningStageId, idx: number) => {
+    // Allow revisiting completed stages and entering only up to the sequentially unlocked stage
+    if (idx > maxReachableIdx && !uniqueCompleted.includes(targetStage)) return;
+    setCompletionResult(null);
+    setProgress((prev) => ({ ...prev, currentStage: targetStage }));
+  };
 
-    const finalized: SkillLearningProgress = {
+  const handleFinalizeSkill = () => {
+    if (!canAdvanceCurrent) return;
+    // CRITICAL INTEGRITY: ONLY add the final stage (`adaptive_test`), NEVER auto-append earlier stages!
+    const nextCompleted: LearningStageId[] = uniqueCompleted.includes('adaptive_test')
+      ? uniqueCompleted
+      : [...uniqueCompleted, 'adaptive_test'];
+
+    const candidate: SkillLearningProgress = {
       ...progress,
-      completedStages: allTen,
-      masteryScore: computedScore,
-      completedAt: new Date().toISOString(),
+      skillId: course.skillId,
+      completedStages: nextCompleted,
       updatedAt: new Date().toISOString(),
     };
-    const { xpNewlyAwarded } = onCompleteSkill(finalized);
-    setXpAwardedMsg(xpNewlyAwarded);
-    setProgress({ ...finalized, xpAwarded: xpNewlyAwarded });
+
+    const result = onCompleteSkill(candidate);
+    setCompletionResult(result);
+
+    if (result.status === 'failed') {
+      // Do NOT mark as completed or claim XP on failure
+      return;
+    }
+
+    setProgress((prev) => ({
+      ...prev,
+      completedStages: nextCompleted,
+      masteryScore: result.recomputedMasteryScore ?? prev.masteryScore,
+      completedAt: prev.completedAt ?? new Date().toISOString(),
+      xpAwarded: result.status === 'first_completion' ? result.xpNewlyAwarded : prev.xpAwarded,
+      updatedAt: new Date().toISOString(),
+    }));
   };
 
   const handleAskLiveSim = async () => {
@@ -161,64 +226,75 @@ export function SkillLearningPlayer({
     setAiReply(res.ok && res.reply ? res.reply : res.error ?? 'Demo mode active.');
   };
 
-  const selectedFlow = U1_S04_FLOW_NODES.find((n) => n.id === selectedFlowId) ?? U1_S04_FLOW_NODES[0];
-  const isFinished = new Set(progress.completedStages).size >= 10 && Boolean(progress.completedAt);
+  const selectedVisualNode =
+    course.visualNodes.find((n) => n.id === selectedVisualId) ?? course.visualNodes[0];
+
+  const isFinished =
+    completedCount === course.orderedStages.length &&
+    Boolean(progress.completedAt) &&
+    completionResult?.status !== 'failed';
+
+  const interactiveLabCount = (progress.labInteractions ?? []).length;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex flex-col bg-[#070B18] text-slate-100"
-      data-skill-player="U1-S04"
+      data-skill-player={course.skillId}
       data-skill-stage={progress.currentStage}
     >
       {/* Top Bar */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#1E2747] bg-[#0B1124] px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#263156] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-violet-400"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#263156] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-violet-400"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{language === 'bn' ? 'দক্ষতা বিশ্বে ফিরুন' : 'Back to Skills'}</span>
           </button>
-          <div>
-            <div className="font-mono text-[11px] text-violet-300">
-              U1-S04 · {progress.completedStages.length}/10 {language === 'bn' ? 'ধাপ সম্পন্ন' : 'stages done'}
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] text-violet-300 tabular-nums">
+              {course.skillId} · {completedCount}/{course.orderedStages.length}{' '}
+              {language === 'bn' ? 'ধাপ সম্পন্ন' : 'stages done'}
             </div>
-            <h2 className="text-sm font-bold text-white sm:text-base">
-              {language === 'bn'
-                ? 'প্রশ্ন ও ফলো-আপ কৌশল (১০-ধাপের কোর্স)'
-                : 'Questioning & Follow-up Techniques (10-Stage Path)'}
+            <h2 className="truncate text-sm font-bold text-white sm:text-base">
+              {course.title[language]}
             </h2>
           </div>
         </div>
       </header>
 
-      {/* 10-Stage Navigation Strip */}
+      {/* 10-Stage Navigation Strip (strict sequential lock; completed stages revisitable) */}
       <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-[#1E2747] bg-[#090F20] px-4 py-2">
         {LEARNING_STAGES.map((st, idx) => {
           const isActive = st.id === progress.currentStage;
-          const isDone = progress.completedStages.includes(st.id);
-          const reachable = idx <= stageIdx || isDone || idx === 0;
+          const isDone = uniqueCompleted.includes(st.id);
+          const reachable = idx <= maxReachableIdx || isDone;
           return (
             <button
               key={st.id}
               type="button"
               disabled={!reachable}
-              onClick={() => setProgress((prev) => ({ ...prev, currentStage: st.id }))}
+              onClick={() => handleSelectStageChip(st.id, idx)}
+              data-stage-chip={st.id}
               className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
                 isActive
                   ? 'bg-violet-600 text-white'
                   : isDone
-                    ? 'bg-emerald-950/60 text-emerald-300'
+                    ? 'bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60'
                     : reachable
                       ? 'bg-[#131C3A] text-slate-300 hover:text-white'
-                      : 'text-slate-600 opacity-60'
+                      : 'cursor-not-allowed text-slate-600 opacity-55'
               }`}
             >
-              {isDone && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
+              {isDone ? (
+                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              ) : !reachable ? (
+                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+              ) : null}
               <span>
                 {st.order}. {st.name[language]}
               </span>
@@ -240,7 +316,7 @@ export function SkillLearningPlayer({
             {/* Stage 1: Introduction */}
             {progress.currentStage === 'introduction' && (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {U1_S04_INTRO_POINTS.map((p, i) => (
+                {course.introPoints.map((p, i) => (
                   <div key={i} className="rounded-xl border border-[#1E2747] bg-[#0B1124] p-4">
                     <h4 className="text-sm font-bold text-white">{p.title[language]}</h4>
                     <p className="mt-2 text-xs leading-relaxed text-slate-300">{p.body[language]}</p>
@@ -249,17 +325,46 @@ export function SkillLearningPlayer({
               </div>
             )}
 
-            {/* Stage 2: Interactive Visual Conversation Map (HTML + SVG arrows) */}
+            {/* Stage 2: Visual Learning (Flow Map for U1-S04 OR 3D Tap Lab for U5-S01) */}
             {progress.currentStage === 'visual_learning' && (
               <div className="space-y-4">
+                {course.visualType === 'tap_3d_lab' && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                      <span>
+                        {language === 'bn'
+                          ? 'তিনটি ভিন্ন কল ঘুরিয়ে দেখুন ও স্পাউট, হ্যান্ডেল, লিভার, অ্যারেটর, লাল/নীল চিহ্ন ও সেন্সর জানালা ক্লিক করুন।'
+                          : 'Orbit and inspect all 3 taps — click the spout, handle, lever, aerator, hot/cold marks, and sensor window.'}
+                      </span>
+                      <span className="font-mono text-[11px] text-emerald-300">
+                        {language === 'bn'
+                          ? `পর্যবেক্ষণ রেকর্ড: ${interactiveLabCount}`
+                          : `Inspections logged: ${interactiveLabCount}`}
+                      </span>
+                    </div>
+                    <TapLabScene
+                      lang={language}
+                      selectedTapId={selectedTapId}
+                      selectedComponentId={selectedComponentId}
+                      waterFlow={waterFlow}
+                      mixerSide={mixerSide}
+                      mode="explore"
+                      onSelectTap={handleSelectTap}
+                      onSelectComponent={handleSelectComponent}
+                      onToggleWater={handleToggleWater}
+                      onToggleMixerSide={handleToggleMixerSide}
+                    />
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                  {U1_S04_FLOW_NODES.map((node, idx) => {
-                    const active = node.id === selectedFlowId;
+                  {course.visualNodes.map((node, idx) => {
+                    const active = node.id === selectedVisualNode?.id;
                     return (
                       <div key={node.id} className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setSelectedFlowId(node.id)}
+                          onClick={() => setSelectedVisualId(node.id)}
                           className={`flex h-full w-full flex-col rounded-lg border p-3 text-left text-xs transition-colors ${
                             active
                               ? 'border-violet-400 bg-[#1B234D] text-white'
@@ -269,7 +374,7 @@ export function SkillLearningPlayer({
                           <span className="font-mono text-[10px] text-violet-300">0{node.step}</span>
                           <span className="mt-1 font-bold">{node.label[language]}</span>
                         </button>
-                        {idx < U1_S04_FLOW_NODES.length - 1 && (
+                        {idx < course.visualNodes.length - 1 && (
                           <svg
                             className="hidden h-4 w-4 shrink-0 text-slate-500 lg:block"
                             viewBox="0 0 16 16"
@@ -289,19 +394,23 @@ export function SkillLearningPlayer({
                     );
                   })}
                 </div>
-                <div className="rounded-xl border border-violet-500/40 bg-[#0B1124] p-4">
-                  <div className="text-xs font-semibold text-violet-300">
-                    {selectedFlow.step}. {selectedFlow.label[language]}
+                {selectedVisualNode && (
+                  <div className="rounded-xl border border-violet-500/40 bg-[#0B1124] p-4">
+                    <div className="text-xs font-semibold text-violet-300">
+                      {selectedVisualNode.step}. {selectedVisualNode.label[language]}
+                    </div>
+                    <p className="mt-1.5 text-sm text-white">
+                      {selectedVisualNode.example[language]}
+                    </p>
                   </div>
-                  <p className="mt-1.5 text-sm text-white">{selectedFlow.example[language]}</p>
-                </div>
+                )}
               </div>
             )}
 
             {/* Stage 3: 7 Core Concepts */}
             {progress.currentStage === 'concepts' && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {U1_S04_CONCEPTS.map((c) => (
+                {course.concepts.map((c) => (
                   <div key={c.id} className="rounded-xl border border-[#1E2747] bg-[#0B1124] p-4">
                     <h4 className="text-sm font-bold text-white">{c.name[language]}</h4>
                     <p className="mt-1 text-xs text-slate-300">{c.definition[language]}</p>
@@ -316,8 +425,11 @@ export function SkillLearningPlayer({
             {/* Stage 4: Guided Practice */}
             {progress.currentStage === 'guided_practice' && (
               <div className="space-y-5">
-                {U1_S04_GUIDED_EXERCISES.map((ex) => (
-                  <div key={ex.id} className="space-y-2 rounded-xl border border-[#1E2747] bg-[#0B1124] p-4">
+                {course.guidedExercises.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="space-y-2 rounded-xl border border-[#1E2747] bg-[#0B1124] p-4"
+                  >
                     <p className="text-sm font-semibold text-white">{ex.scenario[language]}</p>
                     {ex.options.map((opt) => {
                       const picked = progress.guidedPracticeAnswers[ex.id] === opt.id;
@@ -343,7 +455,11 @@ export function SkillLearningPlayer({
                           }`}
                         >
                           <div>{opt.label[language]}</div>
-                          {picked && <div className="mt-1 text-[11px] text-amber-200">{opt.feedback[language]}</div>}
+                          {picked && (
+                            <div className="mt-1 text-[11px] text-amber-200">
+                              {opt.feedback[language]}
+                            </div>
+                          )}
                         </button>
                       );
                     })}
@@ -352,15 +468,26 @@ export function SkillLearningPlayer({
               </div>
             )}
 
-            {/* Stage 5: Simulation Practice (Deterministic + Optional Gemini) */}
+            {/* Stage 5: Simulation Practice (Shop dialogue for U1-S04 OR 3D Tap Sim for U5-S01) */}
             {progress.currentStage === 'ai_simulation' && (
               <div className="space-y-4">
-                <p className="text-sm text-slate-300">
-                  {language === 'bn'
-                    ? 'দোকানদারের একটি উত্তরের পর কোন ফলো-আপ প্রশ্নটি করবেন?'
-                    : 'Choose the follow-up question after hearing Rahim Chacha’s update.'}
-                </p>
-                {U1_S04_SIMULATION_CHOICES.map((ch) => {
+                {course.simulationType === 'tap_3d_sim' && (
+                  <TapLabScene
+                    lang={language}
+                    selectedTapId={selectedTapId}
+                    selectedComponentId={selectedComponentId}
+                    waterFlow={waterFlow}
+                    mixerSide={mixerSide}
+                    mode="simulate"
+                    onSelectTap={handleSelectTap}
+                    onSelectComponent={handleSelectComponent}
+                    onToggleWater={handleToggleWater}
+                    onToggleMixerSide={handleToggleMixerSide}
+                  />
+                )}
+
+                <p className="text-sm text-slate-300">{course.simulationPrompt[language]}</p>
+                {course.simulationOptions.map((ch) => {
                   const picked = progress.simulationChoiceId === ch.id;
                   return (
                     <button
@@ -377,7 +504,7 @@ export function SkillLearningPlayer({
                     >
                       <div className="font-semibold">{ch.label[language]}</div>
                       {picked && (
-                        <div className="mt-2 border-t border-[#2D3A69] pt-2 space-y-1">
+                        <div className="mt-2 space-y-1 border-t border-[#2D3A69] pt-2">
                           <div className="text-emerald-300">{ch.npcReply[language]}</div>
                           <div className="text-amber-300">{ch.insight[language]}</div>
                         </div>
@@ -386,7 +513,7 @@ export function SkillLearningPlayer({
                   );
                 })}
 
-                {aiConfigured && (
+                {course.simulationType === 'shop_dialogue' && aiConfigured && (
                   <div className="rounded-xl border border-[#243058] bg-[#0B1124] p-4">
                     <div className="text-xs text-slate-400">
                       {language === 'bn'
@@ -421,13 +548,13 @@ export function SkillLearningPlayer({
               </div>
             )}
 
-            {/* Stage 6: Missing Info Challenge */}
+            {/* Stage 6: Challenge */}
             {progress.currentStage === 'challenge' && (
               <div className="space-y-4">
                 <div className="rounded-xl border border-amber-500/40 bg-[#0B1124] p-4 text-sm text-white">
-                  {U1_S04_CHALLENGE.context[language]}
+                  {course.challenge.context[language]}
                 </div>
-                {U1_S04_CHALLENGE.options.map((opt) => {
+                {course.challenge.options.map((opt) => {
                   const picked = progress.challengeQuestionId === opt.id;
                   return (
                     <button
@@ -445,7 +572,9 @@ export function SkillLearningPlayer({
                       }`}
                     >
                       <div className="font-semibold">{opt.label[language]}</div>
-                      {picked && <div className="mt-1.5 text-amber-200">{opt.result[language]}</div>}
+                      {picked && (
+                        <div className="mt-1.5 text-amber-200">{opt.result[language]}</div>
+                      )}
                     </button>
                   );
                 })}
@@ -456,14 +585,11 @@ export function SkillLearningPlayer({
             {progress.currentStage === 'real_mission' && (
               <div className="space-y-4 rounded-xl border border-emerald-500/30 bg-[#0B1124] p-5 text-xs text-slate-300">
                 <div className="font-bold text-emerald-400">
-                  {language === 'bn'
-                    ? 'নিরাপদ ও ঐচ্ছিক বাস্তব অনুশীলন (স্ব-প্রতিবেদিত)'
-                    : 'Optional, Safe Real-World Practice (Self-Reported)'}
+                  {course.realMission.heading[language]}
                 </div>
-                <p className="leading-relaxed">
-                  {language === 'bn'
-                    ? 'পরিচিত কোনো বন্ধু বা পরিবারের সদস্যের সাথে কথা বলার সময় ১টি স্পষ্ট ফলো-আপ প্রশ্ন অনুশীলন করুন। অপরিচিত কারো সাথে কথা বলা, কেনাকাটা, GPS বা ছবি প্রমাণ বাধ্যতামূলক নয়।'
-                    : 'Practise asking one thoughtful follow-up question during a safe conversation with a family member or friend. No strangers, purchases, GPS, or photo proof required.'}
+                <p className="leading-relaxed">{course.realMission.description[language]}</p>
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                  {course.realMission.safetyNotice[language]}
                 </p>
                 <input
                   type="text"
@@ -471,11 +597,7 @@ export function SkillLearningPlayer({
                   onChange={(e) =>
                     setProgress((prev) => ({ ...prev, realMissionNote: e.target.value }))
                   }
-                  placeholder={
-                    language === 'bn'
-                      ? 'ঐচ্ছিক নোট: কী প্রশ্ন অনুশীলন করতে চান?'
-                      : 'Optional note: what follow-up will you try?'
-                  }
+                  placeholder={course.realMission.notePlaceholder[language]}
                   className="w-full rounded-lg border border-[#2C3966] bg-[#0F1629] px-3 py-2 text-xs text-white"
                 />
                 <label className="flex items-center gap-2">
@@ -487,11 +609,7 @@ export function SkillLearningPlayer({
                     }
                     className="h-4 w-4 accent-violet-600"
                   />
-                  <span>
-                    {language === 'bn'
-                      ? 'এটি ঐচ্ছিক ও স্ব-প্রতিবেদিত হিসেবে সংরক্ষিত থাকবে।'
-                      : 'I understand this is optional and self-reported.'}
-                  </span>
+                  <span>{course.realMission.confirmLabel[language]}</span>
                 </label>
               </div>
             )}
@@ -499,8 +617,11 @@ export function SkillLearningPlayer({
             {/* Stage 8: Mastery Test */}
             {progress.currentStage === 'mastery_test' && (
               <div className="space-y-4">
-                {U1_S04_MASTERY_QUESTIONS.map((q) => (
-                  <div key={q.id} className="space-y-2 rounded-xl border border-[#1E2747] bg-[#0B1124] p-4">
+                {course.masteryQuestions.map((q) => (
+                  <div
+                    key={q.id}
+                    className="space-y-2 rounded-xl border border-[#1E2747] bg-[#0B1124] p-4"
+                  >
                     <p className="text-sm font-semibold text-white">{q.prompt[language]}</p>
                     {q.options.map((opt) => {
                       const picked = progress.masteryAnswers[q.id] === opt.id;
@@ -538,9 +659,7 @@ export function SkillLearningPlayer({
             {progress.currentStage === 'reflection' && (
               <div className="space-y-3">
                 <label className="text-sm font-medium text-white">
-                  {language === 'bn'
-                    ? 'কোন ধরনের প্রশ্ন আপনার কাছে সবচেয়ে কার্যকর মনে হয়েছে এবং পরবর্তীতে কী ভিন্নভাবে জিজ্ঞাসা করবেন?'
-                    : 'Which question types worked best for you, and what opportunity will you handle differently next time?'}
+                  {course.reflectionPrompt[language]}
                 </label>
                 <textarea
                   rows={4}
@@ -548,23 +667,24 @@ export function SkillLearningPlayer({
                   onChange={(e) =>
                     setProgress((prev) => ({ ...prev, reflectionText: e.target.value }))
                   }
-                  placeholder={
-                    language === 'bn'
-                      ? 'কমপক্ষে এক বাক্যে আপনার প্রতিফলন লিখুন…'
-                      : 'Write at least one concise sentence…'
-                  }
+                  placeholder={course.reflectionPlaceholder[language]}
                   className="w-full rounded-xl border border-[#2C3966] bg-[#0B1124] p-3 text-sm text-white"
                 />
+                <p className="text-[11px] text-slate-400">
+                  {language === 'bn'
+                    ? `ন্যূনতম ${course.minReflectionLength}টি অক্ষর প্রয়োজন (${progress.reflectionText.trim().length}/${course.minReflectionLength})`
+                    : `Minimum ${course.minReflectionLength} characters required (${progress.reflectionText.trim().length}/${course.minReflectionLength})`}
+                </p>
               </div>
             )}
 
-            {/* Stage 10: Adaptive Test (Different Context + Smart Room Bridge) */}
+            {/* Stage 10: Adaptive Test */}
             {progress.currentStage === 'adaptive_test' && (
               <div className="space-y-4">
                 <div className="rounded-xl border border-violet-500/40 bg-[#0B1124] p-4 text-sm text-white">
-                  {U1_S04_ADAPTIVE_SCENARIO.context[language]}
+                  {course.adaptiveScenario.context[language]}
                 </div>
-                {U1_S04_ADAPTIVE_SCENARIO.options.map((opt) => {
+                {course.adaptiveScenario.options.map((opt) => {
                   const picked = progress.adaptiveAnswerId === opt.id;
                   return (
                     <button
@@ -589,34 +709,62 @@ export function SkillLearningPlayer({
                   );
                 })}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#243058] bg-[#0B1124] p-4 text-xs text-slate-300">
-                  <span>
-                    {language === 'bn'
-                      ? '৩ডি স্মার্ট রুম আলফা সেমিনারেও একই দক্ষতা অনুশীলন করতে পারেন:'
-                      : 'Apply these questioning skills live inside the 3D Smart Room seminar:'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onOpenSmartRoom}
-                    className="rounded-md border border-violet-400 px-3 py-1.5 font-semibold text-violet-300 hover:bg-violet-600 hover:text-white"
-                  >
-                    {language === 'bn' ? 'স্মার্ট রুম খুলুন' : 'Open Smart Room'}
-                  </button>
-                </div>
+                {course.bridgeToSmartRoom && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#243058] bg-[#0B1124] p-4 text-xs text-slate-300">
+                    <span>
+                      {language === 'bn'
+                        ? '৩ডি স্মার্ট রুম আলফা সেমিনারেও একই দক্ষতা অনুশীলন করতে পারেন:'
+                        : 'Apply these questioning skills live inside the 3D Smart Room seminar:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenSmartRoom}
+                      className="rounded-md border border-violet-400 px-3 py-1.5 font-semibold text-violet-300 hover:bg-violet-600 hover:text-white"
+                    >
+                      {language === 'bn' ? 'স্মার্ট রুম খুলুন' : 'Open Smart Room'}
+                    </button>
+                  </div>
+                )}
+
+                {completionResult?.status === 'failed' && (
+                  <div className="rounded-xl border border-rose-500/50 bg-rose-950/40 p-4 text-xs text-rose-200 space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-rose-300">
+                      <AlertTriangle className="h-4 w-4" />
+                      <span>
+                        {language === 'bn'
+                          ? 'কোর্স সম্পন্ন হয়নি — যাচাইকরণ ব্যর্থ হয়েছে'
+                          : 'Completion rejected — validation failed'}
+                      </span>
+                    </div>
+                    <p>{completionResult.error}</p>
+                  </div>
+                )}
 
                 {isFinished && (
                   <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/30 p-4 text-sm">
                     <div className="font-bold text-emerald-400">
                       {language === 'bn'
-                        ? 'U1-S04 সম্পূর্ণ ১০টি ধাপ সম্পন্ন!'
-                        : 'U1-S04 All 10 Stages Completed!'}
+                        ? `${course.skillId} — সম্পূর্ণ ১০টি ধাপ সম্পন্ন!`
+                        : `${course.skillId} — All 10 Stages Completed!`}
                     </div>
                     <p className="mt-1 text-slate-200 tabular-nums">
-                      {language === 'bn' ? 'মূল্যায়ন স্কোর' : 'Mastery Check Score'}:{' '}
+                      {language === 'bn' ? 'পুনঃগণনাকৃত মূল্যায়ন স্কোর' : 'Recomputed Mastery Score'}:{' '}
                       <strong>{progress.masteryScore ?? 0}/100</strong>
-                      {xpAwardedMsg !== null && xpAwardedMsg > 0
-                        ? ` · +${xpAwardedMsg} XP`
-                        : ` · ${language === 'bn' ? 'XP একবারই প্রদান করা হয়' : 'XP awarded once'}`}
+                      {completionResult?.status === 'first_completion'
+                        ? ` · ${
+                            language === 'bn'
+                              ? `প্রথম সম্পন্ন পুরস্কার (+${completionResult.xpNewlyAwarded} XP)`
+                              : `First-time reward (+${completionResult.xpNewlyAwarded} XP)`
+                          }`
+                        : completionResult?.status === 'already_awarded'
+                          ? ` · ${
+                              language === 'bn'
+                                ? 'পূর্বেই অর্জিত (0 XP)'
+                                : 'Previously earned (0 XP)'
+                            }`
+                          : ` · ${
+                              language === 'bn' ? 'XP একবারই প্রদান করা হয়' : 'XP awarded once'
+                            }`}
                     </p>
                   </div>
                 )}
@@ -636,10 +784,10 @@ export function SkillLearningPlayer({
               <span>{language === 'bn' ? 'পূর্ববর্তী ধাপ' : 'Previous'}</span>
             </button>
 
-            {stageIdx < U1_S04_ORDERED_STAGES.length - 1 ? (
+            {stageIdx < course.orderedStages.length - 1 ? (
               <button
                 type="button"
-                disabled={!canAdvanceFromCurrent()}
+                disabled={!canAdvanceCurrent}
                 onClick={handleNext}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-40"
               >
@@ -649,7 +797,7 @@ export function SkillLearningPlayer({
             ) : (
               <button
                 type="button"
-                disabled={!canAdvanceFromCurrent()}
+                disabled={!canAdvanceCurrent}
                 onClick={handleFinalizeSkill}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
               >
@@ -659,8 +807,8 @@ export function SkillLearningPlayer({
                       ? 'সংরক্ষিত'
                       : 'Saved'
                     : language === 'bn'
-                      ? `কোর্স সম্পন্ন করুন (+${U1_S04_XP_REWARD} XP)`
-                      : `Complete Skill Path (+${U1_S04_XP_REWARD} XP)`}
+                      ? `কোর্স সম্পন্ন করুন (+${course.xpReward} XP)`
+                      : `Complete Skill Path (+${course.xpReward} XP)`}
                 </span>
               </button>
             )}

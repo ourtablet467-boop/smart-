@@ -486,10 +486,129 @@ export interface SkillLearningProgress {
   adaptiveAnswerId?: string;
   realMissionNote: string;
   realMissionConfirmed: boolean;
+  labInteractions?: string[];
   masteryScore: number | null;
   completedAt?: string;
   xpAwarded: number;
   updatedAt: string;
+}
+
+export type CompletionAwardStatus = 'first_completion' | 'already_awarded' | 'failed';
+
+export interface CompletionAwardResult {
+  xpNewlyAwarded: number;
+  status: CompletionAwardStatus;
+  recomputedMasteryScore?: number;
+  error?: string;
+}
+
+export type TapTypeId = 'twist_tap' | 'lever_mixer' | 'sensor_tap';
+
+export type TapComponentId =
+  | 'spout'
+  | 'handle'
+  | 'lever'
+  | 'base'
+  | 'aerator'
+  | 'hot_cold_mark'
+  | 'sensor_window';
+
+export interface CourseVisualNode {
+  id: string;
+  step: number;
+  label: LocalizedText;
+  example: LocalizedText;
+}
+
+export interface CourseConcept {
+  id: string;
+  name: LocalizedText;
+  definition: LocalizedText;
+  example: LocalizedText;
+}
+
+export interface CourseGuidedExercise {
+  id: string;
+  scenario: LocalizedText;
+  options: Array<{
+    id: string;
+    label: LocalizedText;
+    isBest: boolean;
+    feedback: LocalizedText;
+  }>;
+}
+
+export interface CourseSimulationOption {
+  id: string;
+  label: LocalizedText;
+  npcReply: LocalizedText;
+  insight: LocalizedText;
+}
+
+export interface CourseChallenge {
+  context: LocalizedText;
+  options: Array<{
+    id: string;
+    label: LocalizedText;
+    isBest: boolean;
+    result: LocalizedText;
+  }>;
+}
+
+export interface CourseMasteryQuestion {
+  id: string;
+  prompt: LocalizedText;
+  options: Array<{
+    id: string;
+    label: LocalizedText;
+    isCorrect: boolean;
+  }>;
+  explanation: LocalizedText;
+}
+
+export interface CourseAdaptiveScenario {
+  context: LocalizedText;
+  options: Array<{
+    id: string;
+    label: LocalizedText;
+    isCorrect: boolean;
+    feedback: LocalizedText;
+  }>;
+}
+
+export interface CourseDefinition {
+  skillId: string;
+  universeId: string;
+  domain: IntelligenceDomain;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  shortDescription: LocalizedText;
+  status: FeatureStatus;
+  xpReward: number;
+  achievementId: string;
+  orderedStages: LearningStageId[];
+  minReflectionLength: number;
+  visualType: 'flow_map' | 'tap_3d_lab';
+  simulationType: 'shop_dialogue' | 'tap_3d_sim';
+  introPoints: Array<{ title: LocalizedText; body: LocalizedText }>;
+  visualNodes: CourseVisualNode[];
+  concepts: CourseConcept[];
+  guidedExercises: CourseGuidedExercise[];
+  simulationPrompt: LocalizedText;
+  simulationOptions: CourseSimulationOption[];
+  challenge: CourseChallenge;
+  realMission: {
+    heading: LocalizedText;
+    description: LocalizedText;
+    notePlaceholder: LocalizedText;
+    safetyNotice: LocalizedText;
+    confirmLabel: LocalizedText;
+  };
+  masteryQuestions: CourseMasteryQuestion[];
+  reflectionPrompt: LocalizedText;
+  reflectionPlaceholder: LocalizedText;
+  adaptiveScenario: CourseAdaptiveScenario;
+  bridgeToSmartRoom?: boolean;
 }
 
 export interface ObservationChallengeItem {
