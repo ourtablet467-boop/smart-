@@ -3,19 +3,28 @@ import type {
   MasteryStageId,
   MissionAttempt,
   RealWorldPractice,
+  SkillLearningProgress,
+  SkillScoreEvidenceStatus,
   SkillScoreKey,
+  SmartRoomAttempt,
   UserProfile,
 } from '../types/domain';
 import { canCompleteMission, evaluateMissionAttempt, hasEvent } from './missionEngine';
 
+export const CURRENT_SCHEMA_VERSION = 2;
 export const XP_PER_LEVEL = 200;
 
 export function calculateLevel(xp: number): number {
-  return Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
+  return Math.max(1, Math.floor(Math.max(0, xp) / XP_PER_LEVEL) + 1);
 }
 
-export function xpProgressInLevel(xp: number): { current: number; needed: number; percent: number } {
-  const current = xp % XP_PER_LEVEL;
+export function xpProgressInLevel(xp: number): {
+  current: number;
+  needed: number;
+  percent: number;
+} {
+  const safeXp = Math.max(0, xp);
+  const current = safeXp % XP_PER_LEVEL;
   return {
     current,
     needed: XP_PER_LEVEL,
@@ -24,28 +33,49 @@ export function xpProgressInLevel(xp: number): { current: number; needed: number
 }
 
 /**
- * Mastery stage does NOT jump automatically to Practitioner or Adaptive Master from XP alone.
- * Practitioner requires at least 1 separate real-world practice log + virtual simulation experience.
+ * Counts DISTINCT completed mission & scenario IDs (never counts replays as separate mastery).
  */
-export function calculateMasteryStage(profile: Pick<UserProfile, 'missionHistory' | 'simulationMastery' | 'realWorldPractice' | 'completedLabChallengeIds'>): MasteryStageId {
-  const completedMissions = profile.missionHistory.filter((m) => m.state === 'COMPLETED').length;
+export function countDistinctCompletedScenarios(
+  profile: Pick<UserProfile, 'missionHistory' | 'smartRoomHistory'>,
+): number {
+  const ids = new Set<string>();
+  for (const m of profile.missionHistory) {
+    if (m.state === 'COMPLETED') ids.add(`mission:${m.missionId}`);
+  }
+  for (const sr of profile.smartRoomHistory ?? []) {
+    if (sr.state === 'COMPLETED') ids.add(`smart_room:${sr.scenarioId}`);
+  }
+  return ids.size;
+}
+
+/**
+ * Mastery stage progression grounded in DISTINCT scenarios & self-reported real-world logs.
+ * Replaying the same mission multiple times cannot unlock Adaptive Master.
+ */
+export function calculateMasteryStage(
+  profile: Pick<
+    UserProfile,
+    'missionHistory' | 'smartRoomHistory' | 'simulationMastery' | 'realWorldPractice' | 'completedLabChallengeIds'
+  >,
+): MasteryStageId {
+  const distinctCompleted = countDistinctCompletedScenarios(profile);
   const realWorldCount = profile.realWorldPractice.length;
   const simEntries = Object.keys(profile.simulationMastery).length;
   const labDone = profile.completedLabChallengeIds.length;
 
-  // Adaptive Master requires multiple completed real-world logs, simulations, and high-score adaptation
   const bestScores = Object.values(profile.simulationMastery)
     .map((m) => m.bestScore ?? 0)
     .filter((s) => s > 0);
-  const avgBest = bestScores.length > 0 ? bestScores.reduce((a, b) => a + b, 0) / bestScores.length : 0;
+  const avgBest =
+    bestScores.length > 0 ? bestScores.reduce((a, b) => a + b, 0) / bestScores.length : 0;
 
-  if (completedMissions >= 3 && realWorldCount >= 3 && labDone >= 2 && avgBest >= 85) {
+  if (distinctCompleted >= 2 && realWorldCount >= 2 && labDone >= 1 && avgBest >= 80) {
     return 'adaptive_master';
   }
-  if (completedMissions >= 1 && realWorldCount >= 1) {
+  if (distinctCompleted >= 1 && realWorldCount >= 1) {
     return 'practitioner';
   }
-  if (completedMissions >= 1) {
+  if (distinctCompleted >= 1) {
     return 'simulator';
   }
   if (simEntries >= 1 || labDone >= 1) {
@@ -56,6 +86,7 @@ export function calculateMasteryStage(profile: Pick<UserProfile, 'missionHistory
 
 export function createDefaultGuestProfile(): UserProfile {
   return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     displayName: 'Guest Learner',
     mode: 'guest',
     language: 'bn',
@@ -64,19 +95,29 @@ export function createDefaultGuestProfile(): UserProfile {
     masteryStage: 'observer',
     xpTransactions: [],
     missionHistory: [],
+    smartRoomHistory: [],
     simulationMastery: {},
     realWorldPractice: [],
     unlockedAchievementIds: [],
-    // Honestly unassessed at start — never invent scores
     skillScores: {
       practicalIq: null,
       socialIq: null,
       situationalIq: null,
-      presentationIq: null, // Voice & Presentation Lab not yet implemented
-      adaptability: null, // Requires unfamiliar adaptive scenarios
+      presentationIq: null,
+      adaptability: null,
+    },
+    skillScoreEvidence: {
+      practicalIq: 'not_assessed',
+      socialIq: 'not_assessed',
+      situationalIq: 'not_assessed',
+      presentationIq: 'not_assessed',
+      adaptability: 'not_assessed',
     },
     completedLabChallengeIds: [],
     recentlyPractisedSkillIds: [],
+    activeShopSession: null,
+    activeSmartRoomAttempt: null,
+    skillLearningProgress: {},
     updatedAt: new Date().toISOString(),
   };
 }
@@ -86,51 +127,120 @@ function hasXpTransaction(profile: UserProfile, txId: string): boolean {
 }
 
 /**
- * Recomputes honest educational Skill Scores strictly from assessed activities.
- * Leaves Presentation IQ & Adaptability as null ("Not Assessed") until relevant assessments exist.
+ * Recomputes honest educational Skill Scores AND evidence status tiers:
+ * - 'not_assessed' when zero relevant scenarios exist
+ * - 'provisional' when based on a single narrow scenario
+ * - 'assessed' when supported by multiple distinct scenarios
  */
-export function recomputeSkillScores(
-  profile: UserProfile,
-): Record<SkillScoreKey, number | null> {
-  const completedAttempts = profile.missionHistory.filter(
+export function recomputeSkillScores(profile: UserProfile): {
+  scores: Record<SkillScoreKey, number | null>;
+  evidence: Record<SkillScoreKey, SkillScoreEvidenceStatus>;
+} {
+  const shopCompleted = profile.missionHistory.filter(
     (m) => m.state === 'COMPLETED' && m.assessment,
   );
+  const smartRoomCompleted = (profile.smartRoomHistory ?? []).filter(
+    (sr) => sr.state === 'COMPLETED' && sr.assessment,
+  );
 
-  if (completedAttempts.length === 0) {
-    return {
-      practicalIq: null,
-      socialIq: null,
-      situationalIq: null,
-      presentationIq: null,
-      adaptability: null,
-    };
+  // Use best/latest score per distinct mission ID so replaying doesn't overweight one scenario
+  const latestByMission = new Map<string, MissionAttempt>();
+  for (const m of shopCompleted) {
+    if (!latestByMission.has(m.missionId)) latestByMission.set(m.missionId, m);
+  }
+  const latestByRoom = new Map<string, SmartRoomAttempt>();
+  for (const sr of smartRoomCompleted) {
+    if (!latestByRoom.has(sr.scenarioId)) latestByRoom.set(sr.scenarioId, sr);
   }
 
-  const avgDim = (key: 'communication' | 'questioning' | 'situational_awareness' | 'decision_making') => {
-    const scores = completedAttempts
+  const uniqueMissions = Array.from(latestByMission.values());
+  const uniqueRooms = Array.from(latestByRoom.values());
+  const distinctMissionCount = uniqueMissions.length;
+  const distinctRoomCount = uniqueRooms.length;
+
+  const avgShopDim = (
+    key: 'communication' | 'questioning' | 'situational_awareness' | 'decision_making',
+  ): number | null => {
+    const vals = uniqueMissions
       .map((a) => a.assessment?.dimensions.find((d) => d.key === key)?.score)
       .filter((n): n is number => typeof n === 'number');
-    if (scores.length === 0) return null;
-    return Math.round(scores.reduce((s, n) => s + n, 0) / scores.length);
+    return vals.length > 0 ? Math.round(vals.reduce((s, n) => s + n, 0) / vals.length) : null;
   };
 
-  const decision = avgDim('decision_making');
-  const comm = avgDim('communication');
-  const questioning = avgDim('questioning');
-  const situational = avgDim('situational_awareness');
+  const avgRoomDim = (
+    key:
+      | 'active_listening'
+      | 'question_quality'
+      | 'idea_connection'
+      | 'reasoning_clarity'
+      | 'respectful_disagreement'
+      | 'adaptability',
+  ): number | null => {
+    const vals = uniqueRooms
+      .map((r) => r.assessment?.dimensions.find((d) => d.key === key)?.score)
+      .filter((n): n is number => typeof n === 'number');
+    return vals.length > 0 ? Math.round(vals.reduce((s, n) => s + n, 0) / vals.length) : null;
+  };
 
-  const practicalIq =
-    decision !== null && situational !== null ? Math.round((decision + situational) / 2) : decision;
-  const socialIq =
-    comm !== null && questioning !== null ? Math.round((comm + questioning) / 2) : comm;
+  const avgNonNull = (vals: Array<number | null>): number | null => {
+    const valid = vals.filter((v): v is number => typeof v === 'number');
+    return valid.length > 0 ? Math.round(valid.reduce((s, n) => s + n, 0) / valid.length) : null;
+  };
+
+  // Practical IQ: shop decision + situational awareness
+  const practicalIq = avgNonNull([avgShopDim('decision_making'), avgShopDim('situational_awareness')]);
+  const practicalEvidence: SkillScoreEvidenceStatus =
+    distinctMissionCount >= 2 ? 'assessed' : distinctMissionCount === 1 ? 'provisional' : 'not_assessed';
+
+  // Social IQ: shop comm/questioning + Smart Room listening/questioning/respectful disagreement
+  const socialIq = avgNonNull([
+    avgShopDim('communication'),
+    avgShopDim('questioning'),
+    avgRoomDim('active_listening'),
+    avgRoomDim('question_quality'),
+    avgRoomDim('respectful_disagreement'),
+  ]);
+  const socialSources = distinctMissionCount + distinctRoomCount;
+  const socialEvidence: SkillScoreEvidenceStatus =
+    socialSources >= 2 ? 'assessed' : socialSources === 1 ? 'provisional' : 'not_assessed';
+
+  // Situational IQ: shop situational awareness + Smart Room idea connection
+  const situationalIq = avgNonNull([
+    avgShopDim('situational_awareness'),
+    avgRoomDim('idea_connection'),
+  ]);
+  const situationalEvidence: SkillScoreEvidenceStatus =
+    socialSources >= 2 ? 'assessed' : socialSources === 1 ? 'provisional' : 'not_assessed';
+
+  // Presentation IQ: requires Voice & Performance Lab (remains honestly null)
+  const presentationIq = null;
+  const presentationEvidence: SkillScoreEvidenceStatus = 'not_assessed';
+
+  // Adaptability: derived only from Smart Room adaptability / multiple distinct scenarios
+  const roomAdapt = avgRoomDim('adaptability');
+  const adaptability = roomAdapt;
+  const adaptabilityEvidence: SkillScoreEvidenceStatus =
+    roomAdapt === null
+      ? 'not_assessed'
+      : distinctRoomCount + distinctMissionCount >= 2
+        ? 'assessed'
+        : 'provisional';
 
   return {
-    practicalIq,
-    socialIq,
-    situationalIq: situational,
-    // Keep strictly unassessed until Voice & Performance Lab and Adaptive Tests exist
-    presentationIq: null,
-    adaptability: null,
+    scores: {
+      practicalIq,
+      socialIq,
+      situationalIq,
+      presentationIq,
+      adaptability,
+    },
+    evidence: {
+      practicalIq: practicalEvidence,
+      socialIq: socialEvidence,
+      situationalIq: situationalEvidence,
+      presentationIq: presentationEvidence,
+      adaptability: adaptabilityEvidence,
+    },
   };
 }
 
@@ -141,13 +251,15 @@ export function completeMissionAndAwardXp(
   skillIds: string[] = FIRST_SHOP_MISSION.skillIds,
 ): { profile: UserProfile; finalizedAttempt: MissionAttempt; xpNewlyAwarded: number } {
   if (!canCompleteMission(attempt)) {
-    throw new Error('Cannot complete mission: required steps (decision, reflection, challenge) are incomplete.');
+    throw new Error(
+      'Cannot complete mission: required objectives (enter shop, explore shelf, valid product, shopkeeper interaction, price check, decision, reflection, challenge) are incomplete.',
+    );
   }
 
   const now = new Date().toISOString();
   const assessment = evaluateMissionAttempt(attempt);
 
-  // Prevent duplicate XP awards for the same mission ID
+  // Strictly idempotent XP award per mission ID
   const txId = `mission:${attempt.missionId}`;
   const alreadyAwarded = hasXpTransaction(profile, txId);
   const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
@@ -209,8 +321,6 @@ export function completeMissionAndAwardXp(
     unlocked.add('curious_questioner');
   }
 
-  const recentSet = new Set([...skillIds, ...profile.recentlyPractisedSkillIds]);
-
   const updatedProfile: UserProfile = {
     ...profile,
     xp: nextXp,
@@ -219,21 +329,210 @@ export function completeMissionAndAwardXp(
     missionHistory: [finalizedAttempt, ...profile.missionHistory],
     simulationMastery: nextSimulationMastery,
     unlockedAchievementIds: Array.from(unlocked),
-    recentlyPractisedSkillIds: Array.from(recentSet).slice(0, 8),
+    recentlyPractisedSkillIds: Array.from(
+      new Set([...skillIds, ...profile.recentlyPractisedSkillIds]),
+    ).slice(0, 8),
+    activeShopSession: null,
     updatedAt: now,
   };
 
-  updatedProfile.skillScores = recomputeSkillScores(updatedProfile);
+  const recomputed = recomputeSkillScores(updatedProfile);
+  updatedProfile.skillScores = recomputed.scores;
+  updatedProfile.skillScoreEvidence = recomputed.evidence;
   updatedProfile.masteryStage = calculateMasteryStage(updatedProfile);
 
   return { profile: updatedProfile, finalizedAttempt, xpNewlyAwarded };
+}
+
+export function completeSmartRoomAndAwardXp(
+  profile: UserProfile,
+  finalizedAttempt: SmartRoomAttempt,
+  xpReward: number,
+  skillIds: string[],
+): { profile: UserProfile; xpNewlyAwarded: number } {
+  if (finalizedAttempt.state !== 'COMPLETED' || !finalizedAttempt.assessment) {
+    throw new Error('Smart Room attempt must be evaluated and COMPLETED before awarding XP.');
+  }
+
+  const txId = `smart_room:${finalizedAttempt.scenarioId}`;
+  const alreadyAwarded = hasXpTransaction(profile, txId);
+  const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
+  const now = new Date().toISOString();
+
+  const recordedAttempt: SmartRoomAttempt = {
+    ...finalizedAttempt,
+    xpAwarded: xpNewlyAwarded,
+    completedAt: finalizedAttempt.completedAt ?? now,
+  };
+
+  const nextTransactions = alreadyAwarded
+    ? profile.xpTransactions
+    : [
+        ...profile.xpTransactions,
+        {
+          id: txId,
+          sourceType: 'smart_room' as const,
+          sourceId: finalizedAttempt.scenarioId,
+          amount: xpNewlyAwarded,
+          timestamp: now,
+          note: `Completed Smart Room scenario ${finalizedAttempt.scenarioId}`,
+        },
+      ];
+
+  const nextSimulationMastery = { ...profile.simulationMastery };
+  for (const skillId of skillIds) {
+    const existing = nextSimulationMastery[skillId] ?? {
+      skillId,
+      attemptsCount: 0,
+      bestScore: null,
+      completedMissions: [],
+      stageReached: 'none' as const,
+    };
+    const marker = `sr:${finalizedAttempt.scenarioId}`;
+    const nextCompletedMissions = existing.completedMissions.includes(marker)
+      ? existing.completedMissions
+      : [...existing.completedMissions, marker];
+    nextSimulationMastery[skillId] = {
+      ...existing,
+      attemptsCount: existing.attemptsCount + 1,
+      bestScore:
+        existing.bestScore === null
+          ? finalizedAttempt.assessment.overallScore
+          : Math.max(existing.bestScore, finalizedAttempt.assessment.overallScore),
+      completedMissions: nextCompletedMissions,
+      lastPractisedAt: now,
+      stageReached: 'simulator',
+    };
+  }
+
+  const unlocked = new Set(profile.unlockedAchievementIds);
+  if (finalizedAttempt.scenarioId === 'sr_university_seminar') {
+    unlocked.add('smart_room_seminar_complete');
+  }
+
+  const nextXp = profile.xp + xpNewlyAwarded;
+  const updated: UserProfile = {
+    ...profile,
+    xp: nextXp,
+    level: calculateLevel(nextXp),
+    xpTransactions: nextTransactions,
+    smartRoomHistory: [recordedAttempt, ...(profile.smartRoomHistory ?? [])],
+    simulationMastery: nextSimulationMastery,
+    unlockedAchievementIds: Array.from(unlocked),
+    recentlyPractisedSkillIds: Array.from(
+      new Set([...skillIds, ...profile.recentlyPractisedSkillIds]),
+    ).slice(0, 8),
+    activeSmartRoomAttempt: null,
+    updatedAt: now,
+  };
+
+  const recomputed = recomputeSkillScores(updated);
+  updated.skillScores = recomputed.scores;
+  updated.skillScoreEvidence = recomputed.evidence;
+  updated.masteryStage = calculateMasteryStage(updated);
+
+  return { profile: updated, xpNewlyAwarded };
+}
+
+export function completeSkillLearningPath(
+  profile: UserProfile,
+  progress: SkillLearningProgress,
+  xpReward: number = 120,
+): { profile: UserProfile; xpNewlyAwarded: number } {
+  const requiredCount = 10;
+  if (new Set(progress.completedStages).size < requiredCount) {
+    throw new Error('All 10 learning stages must be completed before claiming skill mastery XP.');
+  }
+
+  const txId = `skill_path:${progress.skillId}`;
+  const alreadyAwarded = hasXpTransaction(profile, txId);
+  const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
+  const now = new Date().toISOString();
+
+  const finalizedProgress: SkillLearningProgress = {
+    ...progress,
+    completedAt: progress.completedAt ?? now,
+    xpAwarded: alreadyAwarded ? progress.xpAwarded : xpNewlyAwarded,
+    updatedAt: now,
+  };
+
+  const nextTransactions = alreadyAwarded
+    ? profile.xpTransactions
+    : [
+        ...profile.xpTransactions,
+        {
+          id: txId,
+          sourceType: 'skill_path' as const,
+          sourceId: progress.skillId,
+          amount: xpNewlyAwarded,
+          timestamp: now,
+          note: `Completed 10-stage learning path ${progress.skillId}`,
+        },
+      ];
+
+  const nextSimulationMastery = { ...profile.simulationMastery };
+  const existing = nextSimulationMastery[progress.skillId] ?? {
+    skillId: progress.skillId,
+    attemptsCount: 0,
+    bestScore: null,
+    completedMissions: [],
+    stageReached: 'none' as const,
+  };
+  const marker = `skill_path:${progress.skillId}`;
+  nextSimulationMastery[progress.skillId] = {
+    ...existing,
+    attemptsCount: existing.attemptsCount + 1,
+    bestScore:
+      progress.masteryScore === null
+        ? existing.bestScore
+        : existing.bestScore === null
+          ? progress.masteryScore
+          : Math.max(existing.bestScore, progress.masteryScore),
+    completedMissions: existing.completedMissions.includes(marker)
+      ? existing.completedMissions
+      : [...existing.completedMissions, marker],
+    lastPractisedAt: now,
+    stageReached: 'simulator',
+  };
+
+  const unlocked = new Set(profile.unlockedAchievementIds);
+  if (progress.skillId === 'U1-S04') {
+    unlocked.add('skill_u1_s04_master');
+  }
+
+  const nextXp = profile.xp + xpNewlyAwarded;
+  const updated: UserProfile = {
+    ...profile,
+    xp: nextXp,
+    level: calculateLevel(nextXp),
+    xpTransactions: nextTransactions,
+    simulationMastery: nextSimulationMastery,
+    skillLearningProgress: {
+      ...profile.skillLearningProgress,
+      [progress.skillId]: finalizedProgress,
+    },
+    unlockedAchievementIds: Array.from(unlocked),
+    recentlyPractisedSkillIds: Array.from(
+      new Set([progress.skillId, ...profile.recentlyPractisedSkillIds]),
+    ).slice(0, 8),
+    updatedAt: now,
+  };
+
+  updated.masteryStage = calculateMasteryStage(updated);
+  return { profile: updated, xpNewlyAwarded };
 }
 
 export function completeLabPrototype(
   profile: UserProfile,
   challengeId: string,
   xpReward: number = 40,
-): { profile: UserProfile; xpNewlyAwarded: number } {
+  accuracyRatio: number = 1,
+): { profile: UserProfile; xpNewlyAwarded: number; qualified: boolean } {
+  // Require meaningful accuracy (>= 50%) before awarding XP or marking complete
+  if (accuracyRatio < 0.5) {
+    return { profile, xpNewlyAwarded: 0, qualified: false };
+  }
+
   const txId = `lab:${challengeId}`;
   const alreadyAwarded = hasXpTransaction(profile, txId);
   const xpNewlyAwarded = alreadyAwarded ? 0 : xpReward;
@@ -273,21 +572,22 @@ export function completeLabPrototype(
   };
 
   updated.masteryStage = calculateMasteryStage(updated);
-  return { profile: updated, xpNewlyAwarded };
+  return { profile: updated, xpNewlyAwarded, qualified: true };
 }
 
 /**
- * Records voluntary real-world practice SEPARATELY from virtual simulation mastery & XP.
+ * Records voluntary real-world practice SEPARATELY as explicitly self-reported.
  */
 export function addRealWorldPracticeLog(
   profile: UserProfile,
-  entry: Omit<RealWorldPractice, 'id' | 'completedAt'>,
+  entry: Omit<RealWorldPractice, 'id' | 'completedAt' | 'verificationStatus'>,
 ): UserProfile {
   const now = new Date().toISOString();
   const newLog: RealWorldPractice = {
     ...entry,
     id: `rw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     completedAt: now,
+    verificationStatus: 'self_reported',
   };
 
   const unlocked = new Set(profile.unlockedAchievementIds);

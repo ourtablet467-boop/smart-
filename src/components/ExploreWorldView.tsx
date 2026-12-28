@@ -19,7 +19,10 @@ import {
 } from '../data/shopMission';
 import { translations } from '../data/translations';
 import {
+  applyValidatedDialogueChoice,
+  canCompleteMission,
   createInitialMissionAttempt,
+  getMissingMissionRequirements,
   hasEvent,
   recordMissionEvent,
   selectMissionProduct,
@@ -30,6 +33,8 @@ import { completeMissionAndAwardXp } from '../game/progressionEngine';
 import { WORLD_INTERACTABLES } from '../game/worldLayout';
 import { askShopkeeperAi } from '../services/aiService';
 import type {
+  ActiveShopSession,
+  ChatMessageEntry,
   DialogueChoice,
   Language,
   MissionAttempt,
@@ -42,6 +47,8 @@ interface ExploreWorldViewProps {
   language: Language;
   profile: UserProfile;
   aiConfigured: boolean;
+  initialSession: ActiveShopSession | null;
+  onSaveSession: (session: ActiveShopSession | null) => void;
   onExit: () => void;
   onMissionComplete: (
     updatedProfile: UserProfile,
@@ -60,47 +67,55 @@ type ActiveModal =
   | 'challenge'
   | 'result';
 
-interface ChatLogItem {
-  role: 'npc' | 'user';
-  text: string;
-  source?: 'deterministic' | 'gemini_live';
-  note?: string;
-}
+type ChatLogItem = ChatMessageEntry;
 
 export function ExploreWorldView({
   language,
   profile,
   aiConfigured,
+  initialSession,
+  onSaveSession,
   onExit,
   onMissionComplete,
   onGoToProfile,
 }: ExploreWorldViewProps) {
   const t = translations[language];
   const [attempt, setAttempt] = useState<MissionAttempt>(() =>
-    createInitialMissionAttempt(FIRST_SHOP_MISSION.id),
+    initialSession?.attempt ?? createInitialMissionAttempt(FIRST_SHOP_MISSION.id),
   );
   const [nearest, setNearest] = useState<WorldInteractable | null>(null);
   const [hudExpanded, setHudExpanded] = useState(true);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const [completionError, setCompletionError] = useState<string[] | null>(null);
 
-  // Dialogue state
-  const [currentNodeId, setCurrentNodeId] = useState('root');
-  const [chatLog, setChatLog] = useState<ChatLogItem[]>([
-    {
-      role: 'npc',
-      text: SHOP_DIALOGUE_TREE.root.npcText[language],
-      source: 'deterministic',
-      note: SHOP_DIALOGUE_TREE.root.coachingNote?.[language],
-    },
-  ]);
+  // Dialogue state (resumed from persisted session when available)
+  const [currentNodeId, setCurrentNodeId] = useState(
+    () => initialSession?.currentNodeId ?? 'root',
+  );
+  const [chatLog, setChatLog] = useState<ChatLogItem[]>(() =>
+    initialSession?.chatLog && initialSession.chatLog.length > 0
+      ? initialSession.chatLog
+      : [
+          {
+            role: 'npc',
+            text: SHOP_DIALOGUE_TREE.root.npcText[language],
+            source: 'deterministic',
+            note: SHOP_DIALOGUE_TREE.root.coachingNote?.[language],
+          },
+        ],
+  );
   const [aiInput, setAiInput] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  // Reflection & challenge state
-  const [reflectionDraft, setReflectionDraft] = useState<Record<string, string>>({});
-  const [challengeDraft, setChallengeDraft] = useState<Record<string, string>>({});
+  // Reflection & challenge state (resumed from persisted drafts)
+  const [reflectionDraft, setReflectionDraft] = useState<Record<string, string>>(
+    () => initialSession?.reflectionDraft ?? {},
+  );
+  const [challengeDraft, setChallengeDraft] = useState<Record<string, string>>(
+    () => initialSession?.challengeDraft ?? {},
+  );
   const [lastResult, setLastResult] = useState<{
     attempt: MissionAttempt;
     xpNewlyAwarded: number;
@@ -121,6 +136,28 @@ export function ExploreWorldView({
         : prev,
     );
   }, [language]);
+
+  // Persist active unfinished shop session so users can reload & Resume Mission
+  useEffect(() => {
+    if (attempt.state === 'COMPLETED') {
+      return;
+    }
+    const hasProgress =
+      attempt.events.length > 1 ||
+      currentNodeId !== 'root' ||
+      Object.keys(reflectionDraft).length > 0 ||
+      Object.keys(challengeDraft).length > 0;
+    if (hasProgress) {
+      onSaveSession({
+        attempt,
+        currentNodeId,
+        chatLog,
+        reflectionDraft,
+        challengeDraft,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }, [attempt, currentNodeId, chatLog, reflectionDraft, challengeDraft, onSaveSession]);
 
   const handleEnteredShop = useCallback(() => {
     setAttempt((prev) =>
@@ -157,13 +194,15 @@ export function ExploreWorldView({
   };
 
   const handleDialogueChoice = (choice: DialogueChoice) => {
-    if (choice.eventType) {
-      setAttempt((prev) => recordMissionEvent(prev, choice.eventType!, choice.id));
+    const validated = applyValidatedDialogueChoice(attempt, currentNodeId, choice.id);
+    if (!validated.accepted || !validated.choice) {
+      return;
     }
-    const nextNode = SHOP_DIALOGUE_TREE[choice.nextNodeId];
+    setAttempt(validated.attempt);
+    const nextNode = SHOP_DIALOGUE_TREE[validated.nextNodeId];
     setChatLog((prev) => [
       ...prev,
-      { role: 'user', text: choice.label[language] },
+      { role: 'user', text: validated.choice!.label[language] },
       ...(nextNode
         ? [
             {
@@ -175,7 +214,8 @@ export function ExploreWorldView({
           ]
         : []),
     ]);
-    setCurrentNodeId(choice.nextNodeId);
+    setCurrentNodeId(validated.nextNodeId);
+    setCompletionError(null);
   };
 
   const handleAskLiveAi = async () => {
@@ -214,6 +254,13 @@ export function ExploreWorldView({
   const handleCompleteMission = () => {
     const withReflection = submitReflectionAnswers(attempt, reflectionDraft);
     const readyAttempt = submitChallengeAnswers(withReflection, challengeDraft);
+    if (!canCompleteMission(readyAttempt)) {
+      const missing = getMissingMissionRequirements(readyAttempt);
+      setCompletionError(missing);
+      setAttempt(readyAttempt);
+      return;
+    }
+    setCompletionError(null);
     const { profile: updatedProfile, finalizedAttempt, xpNewlyAwarded } =
       completeMissionAndAwardXp(
         profile,
@@ -223,11 +270,13 @@ export function ExploreWorldView({
       );
     setAttempt(finalizedAttempt);
     setLastResult({ attempt: finalizedAttempt, xpNewlyAwarded });
+    onSaveSession(null);
     onMissionComplete(updatedProfile, finalizedAttempt, xpNewlyAwarded);
     setActiveModal('result');
   };
 
   const handleRestartMission = () => {
+    onSaveSession(null);
     setAttempt(createInitialMissionAttempt(FIRST_SHOP_MISSION.id));
     setCurrentNodeId('root');
     setChatLog([
@@ -240,6 +289,7 @@ export function ExploreWorldView({
     ]);
     setReflectionDraft({});
     setChallengeDraft({});
+    setCompletionError(null);
     setLastResult(null);
     setActiveModal(null);
     setResetSignal((n) => n + 1);
@@ -728,7 +778,24 @@ export function ExploreWorldView({
                 </div>
               ))}
             </div>
+            {completionError && completionError.length > 0 && (
+              <div className="mt-4 rounded-lg border border-amber-500/60 bg-amber-950/40 p-3 text-xs text-amber-200">
+                <div className="font-bold">
+                  {language === 'bn'
+                    ? 'মিশন সম্পন্ন করতে নিচের আবশ্যিক ধাপগুলো বাকি আছে:'
+                    : 'Complete these required objectives before finishing the mission:'}
+                </div>
+                <div className="mt-1 font-mono text-[11px]">{completionError.join(' · ')}</div>
+              </div>
+            )}
             <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="rounded-lg border border-[#2C3966] px-4 py-2 text-sm text-slate-300 hover:bg-[#1C2647]"
+              >
+                {t.world.close}
+              </button>
               <button
                 type="button"
                 disabled={!allChallengeAnswered}

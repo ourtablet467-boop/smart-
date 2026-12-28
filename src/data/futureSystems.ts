@@ -1,6 +1,7 @@
 import type {
   Mission,
   ObservationChallengeItem,
+  ObservationScenario,
   SmartRoomSession,
   VoicePersona,
 } from '../types/domain';
@@ -72,6 +73,105 @@ export const PATRICK_JANE_LAB_ITEMS: ObservationChallengeItem[] = [
   },
 ];
 
+export const PATRICK_JANE_SCENARIO: ObservationScenario = {
+  id: 'patrick_jane_shop_proto_1',
+  title: {
+    bn: 'রহিম স্টোর পর্যবেক্ষণ কেস',
+    en: 'Rahim Store Observation Case',
+  },
+  sceneContext: {
+    bn: 'আপনি বিকেলবেলা রহিম স্টোরের সাবানের তাকে দেখলেন ফ্যামিলি প্যাকের মাত্র ৩টি বাক্স আছে, পাশে একক প্যাকের অনেক বাক্স সাজানো, এবং কাউন্টারে ডিজিটাল ওজন মেশিন রাখা আছে।',
+    en: 'In the afternoon at Rahim Store, you notice only 3 Family Pack soap boxes left on the shelf, plenty of single bars beside them, and a digital scale sitting on the counter.',
+  },
+  items: PATRICK_JANE_LAB_ITEMS,
+  relevantDetails: [
+    {
+      id: 'rd_price_tag',
+      label: { bn: '৩ পিস ফ্যামিলি প্যাকের ডেমো ট্যাগ ৳১৪০', en: '3-bar Family Pack demo tag shows ৳140' },
+      isRelevant: true,
+      reason: {
+        bn: 'ইউনিট মূল্য ও তুলনার জন্য এটি সরাসরি প্রাসঙ্গিক তথ্য।',
+        en: 'Directly relevant to unit-price and value comparison.',
+      },
+    },
+    {
+      id: 'rd_low_shelf_count',
+      label: { bn: 'সামনের তাকে ফ্যামিলি প্যাকের মাত্র ৩টি বাক্স থাকা', en: 'Only 3 Family Pack boxes visible on front shelf' },
+      isRelevant: true,
+      reason: {
+        bn: 'এটি একটি পর্যবেক্ষণ যা স্টক বা চাহিদা নিয়ে প্রশ্ন তুলতে সাহায্য করে।',
+        en: 'An observation that prompts a verifying question about stock or demand.',
+      },
+    },
+    {
+      id: 'rd_wall_color',
+      label: { bn: 'দোকানের বাইরের শামিয়ানার রং', en: 'The color of the outdoor awning stripe' },
+      isRelevant: false,
+      reason: {
+        bn: 'পণ্যের মজুত বা দামের সাথে শামিয়ানার রঙের কোনো সম্পর্ক নেই।',
+        en: 'Unrelated noise — awning color tells us nothing about stock or pricing.',
+      },
+    },
+    {
+      id: 'rd_digital_scale',
+      label: { bn: 'কাউন্টারের এক পাশে ওজন মেশিন থাকা', en: 'A digital scale on the side of the counter' },
+      isRelevant: false,
+      reason: {
+        bn: 'সিল করা সাবান প্যাকের ওজন সাধারণত প্যাকেটে লেখা থাকে; এটি এই সিদ্ধান্তের মূল সূত্র নয়।',
+        en: 'Sealed soap packs list printed net weight; the scale is incidental to this case.',
+      },
+    },
+  ],
+  followUpQuestions: [
+    {
+      id: 'fq_verify_stock',
+      label: {
+        bn: '“চাচা, গোডাউনে কি ফ্যামিলি প্যাকের আরও স্টক আছে, আর এগুলোর মেয়াদ কতদিন?”',
+        en: '“Chacha, do you have more Family Packs in the back, and what is their expiry date?”',
+      },
+      isEffective: true,
+      explanation: {
+        bn: 'সরাসরি অনিশ্চয়তা কমায় এবং অনুমানকে প্রমাণে রূপান্তর করতে সাহায্য করে।',
+        en: 'Directly reduces uncertainty and turns an assumption into verifiable evidence.',
+      },
+    },
+    {
+      id: 'fq_confirm_bias',
+      label: {
+        bn: '“এই প্যাক নিশ্চয়ই সবার প্রিয়, তাই না? আজকেই শেষ হয়ে যাবে!”',
+        en: '“This pack must be everyone’s favourite, right? It will sell out today!”',
+      },
+      isEffective: false,
+      explanation: {
+        bn: 'এটি লিডিং প্রশ্ন — নিজের অনুমান চাপিয়ে দেয় এবং আসল তথ্য লুকিয়ে রাখতে পারে।',
+        en: 'A leading question that assumes the conclusion instead of checking facts.',
+      },
+    },
+  ],
+  alternativeExplanations: [
+    {
+      bn: 'দোকানদার হয়তো অল্প পরিমাণেই ফ্যামিলি প্যাক অর্ডার করেছিলেন।',
+      en: 'The shopkeeper may have ordered only a small quantity originally.',
+    },
+    {
+      bn: 'নতুন বাক্সগুলো হয়তো পেছনের গোডাউনে আছে, এখনো তাকে সাজানো হয়নি।',
+      en: 'Additional boxes may still be waiting in the back room to be restocked.',
+    },
+    {
+      bn: 'প্রতিবেশী কোনো পরিবার হয়তো সকালে একসাথে কয়েকটি প্যাক কিনে নিয়েছে।',
+      en: 'One household may simply have bought multiple packs earlier that day.',
+    },
+  ],
+  uncertaintySummary: {
+    bn: 'দৃশ্যমান একটি সূত্র থেকে একাধিক ব্যাখ্যা সম্ভব। তাই প্রশ্ন করে যাচাই করার আগে কোনো ব্যাখ্যাকে নিশ্চিত সত্য বলা যাবে না।',
+    en: 'Multiple explanations fit a single visible clue. Never treat one guess as confirmed truth before asking.',
+  },
+  ethicsReminder: {
+    bn: 'এই অনুশীলনটি নৈতিক পর্যবেক্ষণ ও যৌক্তিক চিন্তা শেখানোর জন্য — এটি কোনো মানুষের মন পড়া বা অতিপ্রাকৃত বিশ্লেষণ নয়।',
+    en: 'This lab teaches ethical observation and careful reasoning — never mind reading or overconfident judgment about people.',
+  },
+};
+
 export const SMART_ROOM_SCENARIOS: SmartRoomSession[] = [
   {
     id: 'sr_corporate_meeting',
@@ -98,18 +198,21 @@ export const SMART_ROOM_SCENARIOS: SmartRoomSession[] = [
     scenarioType: 'university_seminar',
     title: { bn: 'বিশ্ববিদ্যালয় সেমিনার', en: 'University Seminar' },
     description: {
-      bn: 'বিনয়ের সাথে প্রশ্ন করা, বিভিন্ন মতের সংযোগ স্থাপন ও স্পষ্ট ব্যাখ্যা দেওয়া।',
-      en: 'Connecting different viewpoints and responding respectfully to challenging questions.',
+      bn: 'সীমিত বাজেটে পড়ার পরিবেশ উন্নয়নে ৩ জন অংশগ্রহণকারীর সাথে তথ্যভিত্তিক সংলাপ, প্রশ্ন ও সমন্বয়।',
+      en: 'Interactive 3D seminar with 3 distinct participants on improving a student learning space.',
     },
-    status: 'planned',
+    status: 'available',
     npcRoles: [
-      { bn: 'অধ্যাপক', en: 'Professor' },
-      { bn: 'সহপাঠী উপস্থাপক', en: 'Peer Presenter' },
+      { bn: 'অধ্যাপক করিম (মডারেটর)', en: 'Professor Karim (Moderator)' },
+      { bn: 'নাদিয়া (নীরব পরিবেশ)', en: 'Nadia (Quiet Space)' },
+      { bn: 'তানভীর (ডিজিটাল অ্যাক্সেস)', en: 'Tanvir (Digital Access)' },
     ],
     objectives: [
-      { bn: 'জটিল বিষয় সহজভাবে ব্যাখ্যা করা', en: 'Explain a complex point clearly' },
+      { bn: '৩টি ভিন্ন দৃষ্টিভঙ্গি শোনা ও যুক্তি যাচাই করা', en: 'Observe all 3 perspectives & check arguments' },
+      { bn: 'প্রমাণভিত্তিক প্রশ্ন ও কাঠামোবদ্ধ যুক্তি উপস্থাপন', en: 'Ask evidence questions & present a 4-part argument' },
+      { bn: 'পাল্টা প্রশ্নের উত্তর ও মতের সমন্বয়', en: 'Handle a counterpoint & synthesize perspectives' },
     ],
-    targetSkills: ['U3-S07', 'U1-S04', 'U2-S06'],
+    targetSkills: ['U1-S04', 'U2-S04', 'U3-S07'],
   },
   {
     id: 'sr_business_discussion',

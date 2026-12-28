@@ -86,10 +86,10 @@ export function ProfileView({
           <p className="mt-3 text-xs leading-relaxed text-slate-300">
             {t.profile.guestModeNote}
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            {firebase.configured ? firebase.message : t.profile.firebaseConfigNote}
+          <p className="mt-2 text-xs leading-relaxed text-amber-300">
+            {firebase.message}
           </p>
-          {!firebase.configured && firebase.missingVars.length > 0 && (
+          {firebase.missingVars.length > 0 && (
             <div className="mt-2 font-mono text-[11px] text-slate-500">
               {firebase.missingVars.join(', ')}
             </div>
@@ -140,16 +140,58 @@ export function ProfileView({
             ) : (
               <ul className="mt-3 space-y-2 text-xs">
                 {profile.realWorldPractice.map((rw) => (
-                  <li key={rw.id} className="text-slate-200">
-                    • {rw.title[language]}{' '}
-                    <span className="font-mono text-slate-400">({rw.skillId})</span>
+                  <li key={rw.id} className="flex flex-wrap items-center justify-between gap-2 text-slate-200">
+                    <span>
+                      • {rw.title[language]}{' '}
+                      <span className="font-mono text-slate-400">({rw.skillId})</span>
+                    </span>
+                    <span className="rounded bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      {language === 'bn' ? 'স্ব-ঘোষিত' : 'Self-Reported'}
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
+            <p className="mt-3 border-t border-[#1E2747] pt-2 text-[11px] text-slate-400">
+              {language === 'bn'
+                ? 'দ্রষ্টব্য: বাস্তব অনুশীলনের তথ্যগুলো ব্যবহারকারীর স্ব-ঘোষিত নোট — বাহ্যিকভাবে যাচাইকৃত নয়।'
+                : 'Note: Real-world practice logs are self-reported by the learner and not externally verified.'}
+            </p>
           </div>
         </div>
       </section>
+
+      {/* U1-S04 Skill Learning Path Progress */}
+      {(() => {
+        const u1s04 = profile.skillLearningProgress?.['U1-S04'];
+        const completedStages = u1s04 ? new Set(u1s04.completedStages).size : 0;
+        return (
+          <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {language === 'bn'
+                    ? 'স্কিল লার্নিং প্লেয়ার অগ্রগতি (U1-S04)'
+                    : 'Skill Learning Player Progress (U1-S04)'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {language === 'bn'
+                    ? 'প্রশ্ন ও ফলো-আপ কৌশল — ১০-ধাপের কোর্স'
+                    : 'Questioning & Follow-up Techniques — 10-Stage Path'}
+                </p>
+              </div>
+              <div className="text-right tabular-nums">
+                <div className="text-xl font-extrabold text-violet-300">{completedStages}/10</div>
+                {u1s04?.masteryScore !== null && u1s04?.masteryScore !== undefined && (
+                  <div className="text-[11px] text-emerald-400">
+                    {language === 'bn' ? 'মাস্টারি স্কোর' : 'Mastery'}: {u1s04.masteryScore}%
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Achievements */}
       <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6">
@@ -184,13 +226,44 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Mission History */}
+      {/* Mission & Smart Room History */}
       <section className="rounded-xl border border-[#243058] bg-[#0F1629] p-6">
         <h2 className="text-lg font-bold text-white">{t.profile.historyHeading}</h2>
-        {profile.missionHistory.length === 0 ? (
+        {profile.missionHistory.length === 0 && profile.smartRoomHistory.length === 0 ? (
           <p className="mt-3 text-sm text-slate-400">{t.profile.noHistoryYet}</p>
         ) : (
           <div className="mt-4 divide-y divide-[#1E2747]">
+            {profile.smartRoomHistory.map((sr) => (
+              <div
+                key={sr.attemptId}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+              >
+                <div>
+                  <div className="font-semibold text-white">
+                    {language === 'bn'
+                      ? 'স্মার্ট রুম: বিশ্ববিদ্যালয় সেমিনার'
+                      : 'Smart Room: University Seminar'}
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {sr.completedAt
+                      ? new Date(sr.completedAt).toLocaleString(
+                          language === 'bn' ? 'bn-BD' : 'en-GB',
+                        )
+                      : ''}
+                    {' · '}
+                    {sr.dialogueModeUsed === 'hybrid_gemini'
+                      ? t.status.aiLive
+                      : t.status.deterministicEngine}
+                  </div>
+                </div>
+                <div className="text-right tabular-nums">
+                  <div className="font-bold text-violet-300">
+                    {sr.assessment?.overallScore ?? 0}/100
+                  </div>
+                  <div className="text-xs text-amber-400">+{sr.xpAwarded} XP</div>
+                </div>
+              </div>
+            ))}
             {profile.missionHistory.map((attempt) => (
               <div
                 key={attempt.attemptId}

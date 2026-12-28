@@ -1,4 +1,4 @@
-import { ArrowRight, Search, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   INTELLIGENCE_UNIVERSES,
@@ -7,18 +7,21 @@ import {
   SKILLS,
 } from '../data/curriculum';
 import { translations } from '../data/translations';
+import { U1_S04_SKILL_ID } from '../data/u1s04LearningContent';
 import type { FeatureStatus, Language, Skill, UserProfile } from '../types/domain';
 
 interface SkillUniverseViewProps {
   language: Language;
   profile: UserProfile;
   onEnterWorld: () => void;
+  onOpenSkillPlayer: (skillId: string) => void;
 }
 
 export function SkillUniverseView({
   language,
   profile,
   onEnterWorld,
+  onOpenSkillPlayer,
 }: SkillUniverseViewProps) {
   const t = translations[language];
   const [selectedUniverse, setSelectedUniverse] = useState<string>('ALL');
@@ -59,6 +62,58 @@ export function SkillUniverseView({
           {t.skills.totalCount}: {SKILLS.length}
         </div>
       </section>
+
+      {/* Featured Complete 10-Stage Skill Learning Player (U1-S04) */}
+      {(() => {
+        const u1s04Progress = profile.skillLearningProgress?.[U1_S04_SKILL_ID];
+        const doneCount = u1s04Progress ? new Set(u1s04Progress.completedStages).size : 0;
+        return (
+          <section className="rounded-xl border border-violet-500/60 bg-gradient-to-br from-[#131C3A] to-[#0F1629] p-5 sm:p-6">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1 text-emerald-400">
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.status.available} · U1-S04</span>
+                  </span>
+                  <span className="font-mono text-violet-300 tabular-nums">{doneCount}/10</span>
+                </div>
+                <h2 className="mt-1 text-lg font-bold text-white">
+                  {language === 'bn'
+                    ? '১০-ধাপের পূর্ণ স্কিল লার্নিং প্লেয়ার: প্রশ্ন ও ফলো-আপ কৌশল'
+                    : '10-Stage Skill Learning Player: Questioning & Follow-up Techniques'}
+                </h2>
+                <p className="mt-1 max-w-2xl text-xs text-slate-300 sm:text-sm">
+                  {language === 'bn'
+                    ? 'ইন্টারেক্টিভ কনভারসেশন ম্যাপ, ৭টি মূল ধারণা, অনুশীলন, সিমুলেশন, মাস্টারি টেস্ট এবং স্মার্ট রুম সংযোগসহ প্রথম সম্পূর্ণ কোর্স।'
+                    : 'First complete 10-stage curriculum module with an interactive conversation map, guided practice, simulation, mastery check, reflection, and Smart Room bridge.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="open-u1s04-player-btn"
+                onClick={() => onOpenSkillPlayer(U1_S04_SKILL_ID)}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+              >
+                <span>
+                  {doneCount > 0 && doneCount < 10
+                    ? language === 'bn'
+                      ? 'কোর্স চালিয়ে যান'
+                      : 'Resume Learning'
+                    : doneCount >= 10
+                      ? language === 'bn'
+                        ? 'কোর্স পর্যালোচনা'
+                        : 'Review Course'
+                      : language === 'bn'
+                        ? '১০-ধাপের কোর্স খুলুন'
+                        : 'Open 10-Stage Course'}
+                </span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Ten Intelligence Universes Grid */}
       <section>
@@ -175,11 +230,18 @@ export function SkillUniverseView({
                   </div>
                   <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
                     <span>{t.domains[skill.domain]}</span>
-                    {mastery && mastery.bestScore !== null && (
-                      <span className="font-semibold text-emerald-400 tabular-nums">
-                        {mastery.bestScore}/100
-                      </span>
-                    )}
+                    <span className="flex items-center gap-2 tabular-nums">
+                      {skill.id === U1_S04_SKILL_ID && (
+                        <span className="font-mono font-semibold text-violet-300">
+                          {new Set(profile.skillLearningProgress?.[U1_S04_SKILL_ID]?.completedStages ?? []).size}/10
+                        </span>
+                      )}
+                      {mastery && mastery.bestScore !== null && (
+                        <span className="font-semibold text-emerald-400">
+                          {mastery.bestScore}/100
+                        </span>
+                      )}
+                    </span>
                   </div>
                 </button>
               );
@@ -269,7 +331,7 @@ export function SkillUniverseView({
                 {inspectedSkill.languages.map((l) => l.toUpperCase()).join(', ')}
               </div>
             </div>
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setInspectedSkill(null)}
@@ -277,6 +339,21 @@ export function SkillUniverseView({
               >
                 {t.skills.skillDetailsClose}
               </button>
+              {inspectedSkill.id === U1_S04_SKILL_ID && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedSkill(null);
+                    onOpenSkillPlayer(U1_S04_SKILL_ID);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                >
+                  <span>
+                    {language === 'bn' ? '১০-ধাপের কোর্স খুলুন' : 'Open 10-Stage Course'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
               {inspectedSkill.missionId && (
                 <button
                   type="button"

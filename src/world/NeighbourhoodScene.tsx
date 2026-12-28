@@ -18,6 +18,11 @@ import {
   buildShopkeeperNpc,
   buildStreetLamp,
 } from './models';
+import {
+  canCreateWebglContext,
+  detectSoftwareGl,
+  disposeSceneResources,
+} from './sceneUtils';
 import { createWorldTextures } from './textures';
 
 interface NeighbourhoodSceneProps {
@@ -33,21 +38,6 @@ interface NeighbourhoodSceneProps {
 const _camTarget = new THREE.Vector3();
 const _desiredCamPos = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
-
-function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
 
 export function NeighbourhoodScene({
   language,
@@ -118,11 +108,7 @@ export function NeighbourhoodScene({
     const container = mountRef.current;
     if (!container) return;
 
-    const testCanvas = document.createElement('canvas');
-    const canWebgl = Boolean(
-      testCanvas.getContext('webgl2') || testCanvas.getContext('webgl'),
-    );
-    if (!canWebgl) {
+    if (!canCreateWebglContext()) {
       setWebglState('unavailable');
       callbacksRef.current.onWebglStatusChange?.('unavailable');
       return;
@@ -134,6 +120,7 @@ export function NeighbourhoodScene({
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
+        preserveDrawingBuffer: isSoftwareGl,
       });
     } catch {
       setWebglState('unavailable');
@@ -163,7 +150,12 @@ export function NeighbourhoodScene({
       setWebglState('unavailable');
       callbacksRef.current.onWebglStatusChange?.('unavailable');
     };
+    const onContextRestored = () => {
+      setWebglState('ready');
+      callbacksRef.current.onWebglStatusChange?.('ready');
+    };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     // Scene setup: twilight-golden Bangladeshi afternoon sky blending cleanly into horizon fog
     const scene = new THREE.Scene();
@@ -365,7 +357,15 @@ export function NeighbourhoodScene({
 
     // Keyboard controls
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
       switch (e.code) {
         case 'KeyW':
         case 'ArrowUp':
@@ -452,8 +452,10 @@ export function NeighbourhoodScene({
       dragging = false;
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     // Responsive ResizeObserver
     const resizeObserver = new ResizeObserver((entries) => {
@@ -464,6 +466,7 @@ export function NeighbourhoodScene({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      renderer.render(scene, camera);
     });
     resizeObserver.observe(container);
 
@@ -642,8 +645,23 @@ export function NeighbourhoodScene({
       document.removeEventListener('visibilitychange', clearInputs);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      const sharedTexSet = new Set<THREE.Texture>([
+        textures.asphalt,
+        textures.sidewalk,
+        textures.shopTile,
+        textures.shopSign,
+        textures.plasterWall,
+        textures.awningStripe,
+        textures.contactShadow,
+        textures.woodCounter,
+        textures.grassGround,
+      ]);
+      disposeSceneResources(scene, sharedTexSet);
       envTex.dispose();
       textures.dispose();
       renderer.dispose();
@@ -732,6 +750,7 @@ export function NeighbourhoodScene({
               onPointerDown={() => setDir('forward', true)}
               onPointerUp={() => setDir('forward', false)}
               onPointerLeave={() => setDir('forward', false)}
+              onPointerCancel={() => setDir('forward', false)}
               className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#1C2647] text-base font-bold text-white active:bg-violet-600"
             >
               ↑
@@ -743,6 +762,7 @@ export function NeighbourhoodScene({
               onPointerDown={() => setDir('left', true)}
               onPointerUp={() => setDir('left', false)}
               onPointerLeave={() => setDir('left', false)}
+              onPointerCancel={() => setDir('left', false)}
               className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#1C2647] text-base font-bold text-white active:bg-violet-600"
             >
               ←
@@ -753,6 +773,7 @@ export function NeighbourhoodScene({
               onPointerDown={() => setDir('back', true)}
               onPointerUp={() => setDir('back', false)}
               onPointerLeave={() => setDir('back', false)}
+              onPointerCancel={() => setDir('back', false)}
               className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#1C2647] text-base font-bold text-white active:bg-violet-600"
             >
               ↓
@@ -763,6 +784,7 @@ export function NeighbourhoodScene({
               onPointerDown={() => setDir('right', true)}
               onPointerUp={() => setDir('right', false)}
               onPointerLeave={() => setDir('right', false)}
+              onPointerCancel={() => setDir('right', false)}
               className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#1C2647] text-base font-bold text-white active:bg-violet-600"
             >
               →
@@ -782,6 +804,9 @@ export function NeighbourhoodScene({
               onPointerLeave={() => {
                 inputRef.current.rotLeft = false;
               }}
+              onPointerCancel={() => {
+                inputRef.current.rotLeft = false;
+              }}
               className="min-h-[38px] rounded-md px-2.5 text-xs font-medium text-slate-200 hover:bg-[#1C2647]"
             >
               {language === 'bn' ? '⟲ ঘোরান' : '⟲ Rotate'}
@@ -795,6 +820,9 @@ export function NeighbourhoodScene({
                 inputRef.current.rotRight = false;
               }}
               onPointerLeave={() => {
+                inputRef.current.rotRight = false;
+              }}
+              onPointerCancel={() => {
                 inputRef.current.rotRight = false;
               }}
               className="min-h-[38px] rounded-md px-2.5 text-xs font-medium text-slate-200 hover:bg-[#1C2647]"

@@ -278,8 +278,8 @@ export interface MissionAttempt {
 }
 
 export interface XPTransaction {
-  id: string; // e.g., mission:first_shop_visit
-  sourceType: 'mission' | 'lab_prototype' | 'achievement';
+  id: string; // e.g., mission:first_shop_visit, smart_room:sr_university_seminar, skill:U1-S04
+  sourceType: 'mission' | 'lab_prototype' | 'achievement' | 'smart_room' | 'skill_path';
   sourceId: string;
   amount: number;
   timestamp: string;
@@ -294,11 +294,14 @@ export interface Achievement {
   criteriaNote: LocalizedText;
 }
 
+export type SkillScoreEvidenceStatus = 'not_assessed' | 'provisional' | 'assessed';
+
 export interface SkillScore {
   key: SkillScoreKey;
   label: LocalizedText;
   description: LocalizedText;
   value: number | null; // null = honestly Not Assessed
+  evidenceStatus: SkillScoreEvidenceStatus;
   assessedFrom: string[];
   disclaimer: LocalizedText;
 }
@@ -320,6 +323,24 @@ export interface RealWorldPractice {
   completedAt: string;
   supervisionConfirmed: boolean;
   selfReflection: string;
+  verificationStatus: 'self_reported';
+}
+
+export interface ChatMessageEntry {
+  role: 'npc' | 'user';
+  npcId?: string;
+  text: string;
+  source?: 'deterministic' | 'gemini_live';
+  note?: string;
+}
+
+export interface ActiveShopSession {
+  attempt: MissionAttempt;
+  currentNodeId: string;
+  chatLog: ChatMessageEntry[];
+  reflectionDraft: Record<string, string>;
+  challengeDraft: Record<string, string>;
+  updatedAt: string;
 }
 
 export interface SmartRoomSession {
@@ -340,12 +361,165 @@ export interface SmartRoomSession {
   targetSkills: string[];
 }
 
+export type SmartRoomNpcId = 'moderator' | 'participant_a' | 'participant_b';
+
+export type SmartRoomState =
+  | 'NOT_STARTED'
+  | 'ENTER_ROOM'
+  | 'OBSERVE_DISCUSSION'
+  | 'IDENTIFY_ARGUMENTS'
+  | 'QUESTION_PARTICIPANT'
+  | 'PRESENT_ARGUMENT'
+  | 'RESPOND_TO_COUNTERPOINT'
+  | 'CONNECT_PERSPECTIVES'
+  | 'REFLECTION'
+  | 'COMPLETED';
+
+export type SmartRoomEventType =
+  | 'SCENARIO_STARTED'
+  | 'ENTERED_ROOM'
+  | 'OBSERVED_MODERATOR'
+  | 'OBSERVED_PARTICIPANT_A'
+  | 'OBSERVED_PARTICIPANT_B'
+  | 'IDENTIFIED_ARGUMENTS'
+  | 'ASKED_PARTICIPANT_QUESTION'
+  | 'SWITCHED_SPEAKER'
+  | 'PRESENTED_ARGUMENT'
+  | 'RESPONDED_COUNTERPOINT'
+  | 'CONNECTED_PERSPECTIVES'
+  | 'SUBMITTED_REFLECTION'
+  | 'AI_ROLEPLAY_TURN';
+
+export interface SmartRoomEvent {
+  type: SmartRoomEventType;
+  timestamp: string;
+  npcId?: SmartRoomNpcId;
+  detail?: string;
+}
+
+export interface SmartRoomNpc {
+  id: SmartRoomNpcId;
+  name: LocalizedText;
+  role: LocalizedText;
+  positionSummary: LocalizedText;
+  communicationStyle: LocalizedText;
+  knowledgeBase: string[];
+  accentHex: string;
+  shirtHex: number;
+  seatPosition: { x: number; z: number; yaw: number };
+  openingStatement: LocalizedText;
+  followUpResponses: Array<{
+    id: string;
+    intent: 'evidence' | 'clarification' | 'consequences' | 'limitations' | 'connect';
+    questionLabel: LocalizedText;
+    reply: LocalizedText;
+    coachingNote: LocalizedText;
+    qualityTag: 'strong' | 'acceptable';
+  }>;
+}
+
+export interface SmartRoomArgumentDraft {
+  mainPoint: string;
+  supportingReason: string;
+  exampleOrEvidence: string;
+  conclusion: string;
+}
+
+export interface SmartRoomDimension {
+  key:
+    | 'active_listening'
+    | 'question_quality'
+    | 'idea_connection'
+    | 'reasoning_clarity'
+    | 'respectful_disagreement'
+    | 'adaptability';
+  label: LocalizedText;
+  score: number | null;
+  evidenceStatus: SkillScoreEvidenceStatus;
+  reason: LocalizedText;
+  relevantAction: LocalizedText;
+  improvement: LocalizedText;
+}
+
+export interface SmartRoomAssessment {
+  scenarioId: string;
+  overallScore: number;
+  dimensions: SmartRoomDimension[];
+  strengths: LocalizedText[];
+  improvements: LocalizedText[];
+  aiQualitativeFeedback?: string;
+  methodNote: LocalizedText;
+}
+
+export interface SmartRoomAttempt {
+  attemptId: string;
+  scenarioId: string;
+  state: SmartRoomState;
+  startedAt: string;
+  completedAt?: string;
+  activeNpcId: SmartRoomNpcId;
+  visitedNpcIds: SmartRoomNpcId[];
+  events: SmartRoomEvent[];
+  chatHistory: ChatMessageEntry[];
+  argumentChecks: Record<string, string>;
+  askedQuestionIds: string[];
+  argumentDraft: SmartRoomArgumentDraft;
+  counterpointChoiceId?: string;
+  synthesisChoiceId?: string;
+  synthesisNote: string;
+  reflectionAnswers: Record<string, string>;
+  aiFeedbackText?: string;
+  assessment?: SmartRoomAssessment;
+  xpAwarded: number;
+  dialogueModeUsed: 'deterministic' | 'hybrid_gemini';
+}
+
+export interface SkillLearningProgress {
+  skillId: string;
+  currentStage: LearningStageId;
+  completedStages: LearningStageId[];
+  guidedPracticeAnswers: Record<string, string>;
+  simulationChoiceId?: string;
+  challengeQuestionId?: string;
+  masteryAnswers: Record<string, string>;
+  reflectionText: string;
+  adaptiveAnswerId?: string;
+  realMissionNote: string;
+  realMissionConfirmed: boolean;
+  masteryScore: number | null;
+  completedAt?: string;
+  xpAwarded: number;
+  updatedAt: string;
+}
+
 export interface ObservationChallengeItem {
   id: string;
   statement: LocalizedText;
   correctCategory: 'FACT' | 'OBSERVATION' | 'INFERENCE' | 'HYPOTHESIS';
   explanation: LocalizedText;
   uncertaintyNote: LocalizedText;
+}
+
+export interface ObservationScenario {
+  id: string;
+  title: LocalizedText;
+  sceneContext: LocalizedText;
+  items: ObservationChallengeItem[];
+  relevantDetails: Array<{
+    id: string;
+    label: LocalizedText;
+    isRelevant: boolean;
+    reason: LocalizedText;
+  }>;
+  followUpQuestions: Array<{
+    id: string;
+    label: LocalizedText;
+    isEffective: boolean;
+    explanation: LocalizedText;
+  }>;
+  alternativeExplanations: LocalizedText[];
+  uncertaintySummary: LocalizedText;
+  ethicsReminder: LocalizedText;
 }
 
 export interface VoicePersona {
@@ -358,6 +532,7 @@ export interface VoicePersona {
 }
 
 export interface UserProfile {
+  schemaVersion: number;
   displayName: string;
   mode: 'guest' | 'cloud';
   language: Language;
@@ -366,12 +541,17 @@ export interface UserProfile {
   masteryStage: MasteryStageId;
   xpTransactions: XPTransaction[];
   missionHistory: MissionAttempt[];
+  smartRoomHistory: SmartRoomAttempt[];
   simulationMastery: Record<string, SimulationMastery>;
   realWorldPractice: RealWorldPractice[];
   unlockedAchievementIds: string[];
   skillScores: Record<SkillScoreKey, number | null>;
+  skillScoreEvidence: Record<SkillScoreKey, SkillScoreEvidenceStatus>;
   completedLabChallengeIds: string[];
   recentlyPractisedSkillIds: string[];
+  activeShopSession: ActiveShopSession | null;
+  activeSmartRoomAttempt: SmartRoomAttempt | null;
+  skillLearningProgress: Record<string, SkillLearningProgress>;
   updatedAt: string;
 }
 

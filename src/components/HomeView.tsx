@@ -3,14 +3,16 @@ import { SKILLS } from '../data/curriculum';
 import { FIRST_SHOP_MISSION } from '../data/shopMission';
 import { translations } from '../data/translations';
 import { xpProgressInLevel } from '../game/progressionEngine';
-import type { AppSection, Language, SkillScoreKey, UserProfile } from '../types/domain';
+import type { AiServiceStatus } from '../services/aiService';
+import type { AppSection, Language, SkillScoreEvidenceStatus, SkillScoreKey, UserProfile } from '../types/domain';
 
 interface HomeViewProps {
   profile: UserProfile;
   language: Language;
-  aiConfigured: boolean;
+  aiStatus: AiServiceStatus;
   onNavigate: (section: AppSection) => void;
   onEnterWorld: () => void;
+  onOpenSmartRoom: () => void;
 }
 
 const SCORE_META: Array<{
@@ -63,17 +65,21 @@ const SCORE_META: Array<{
 export function HomeView({
   profile,
   language,
-  aiConfigured,
+  aiStatus,
   onNavigate,
   onEnterWorld,
+  onOpenSmartRoom,
 }: HomeViewProps) {
   const t = translations[language];
   const progress = xpProgressInLevel(profile.xp);
-  const completedMissionsCount = profile.missionHistory.filter(
-    (m) => m.state === 'COMPLETED',
-  ).length;
+  const completedMissionsCount =
+    profile.missionHistory.filter((m) => m.state === 'COMPLETED').length +
+    profile.smartRoomHistory.filter((r) => r.state === 'COMPLETED').length;
   const shopCompleted = profile.missionHistory.some(
     (m) => m.missionId === FIRST_SHOP_MISSION.id && m.state === 'COMPLETED',
+  );
+  const hasActiveShopSession = Boolean(
+    profile.activeShopSession && profile.activeShopSession.attempt.state !== 'COMPLETED',
   );
   const availableSkillsCount = SKILLS.filter((s) => s.status === 'available').length;
   const recentSkills = profile.recentlyPractisedSkillIds
@@ -81,6 +87,21 @@ export function HomeView({
     .filter((s): s is (typeof SKILLS)[number] => Boolean(s));
 
   const masteryMeta = t.masteryStages[profile.masteryStage];
+
+  const evidenceLabel = (status: SkillScoreEvidenceStatus) => {
+    if (status === 'assessed') return language === 'bn' ? 'একাধিক সিনারিও প্রমাণিত' : 'Assessed';
+    if (status === 'provisional') return language === 'bn' ? 'প্রাথমিক প্রমাণ' : 'Provisional Evidence';
+    return t.status.notAssessed;
+  };
+
+  const aiLabel =
+    aiStatus.status === 'live_verified'
+      ? t.status.aiLive
+      : aiStatus.status === 'key_configured'
+        ? language === 'bn'
+          ? 'এআই কী কনফিগারকৃত (যাচাই বাকি)'
+          : 'AI Key Configured (unverified)'
+        : t.status.aiNotConnected;
 
   return (
     <div className="space-y-8">
@@ -111,7 +132,13 @@ export function HomeView({
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-violet-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-500"
               >
                 <Compass className="h-4 w-4" aria-hidden="true" />
-                <span>{t.home.enterWorldCta}</span>
+                <span>
+                  {hasActiveShopSession
+                    ? language === 'bn'
+                      ? 'মিশন চালিয়ে যান'
+                      : 'Resume Mission'
+                    : t.home.enterWorldCta}
+                </span>
               </button>
               <button
                 type="button"
@@ -123,9 +150,7 @@ export function HomeView({
               </button>
             </div>
             <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
-              <span className="whitespace-nowrap">
-                {aiConfigured ? t.status.aiLive : t.status.aiNotConnected}
-              </span>
+              <span className="whitespace-nowrap">{aiLabel}</span>
               <span aria-hidden="true" className="hidden text-slate-600 sm:inline">
                 ·
               </span>
@@ -211,7 +236,13 @@ export function HomeView({
             >
               <Flag className="h-4 w-4 text-violet-300" aria-hidden="true" />
               <span>
-                {shopCompleted ? t.missions.replayMission : t.home.continueMissionCta}
+                {hasActiveShopSession
+                  ? language === 'bn'
+                    ? 'মিশন চালিয়ে যান'
+                    : 'Resume Mission'
+                  : shopCompleted
+                    ? t.missions.replayMission
+                    : t.home.continueMissionCta}
               </span>
             </button>
             <button
@@ -229,20 +260,36 @@ export function HomeView({
           <div>
             <div className="text-xs text-slate-400">{t.home.recommendedHeading}</div>
             <h2 className="mt-2 text-lg font-bold text-white">
-              {shopCompleted ? t.aiTraining.patrickJaneTitle : t.world.title}
+              {shopCompleted
+                ? language === 'bn'
+                  ? 'স্মার্ট রুম আলফা: বিশ্ববিদ্যালয় সেমিনার'
+                  : 'Smart Room Alpha: University Seminar'
+                : language === 'bn'
+                  ? 'U1-S04 ১০-ধাপের প্রশ্ন ও ফলো-আপ কোর্স'
+                  : 'U1-S04 10-Stage Questioning Course'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {shopCompleted
-                ? t.aiTraining.patrickJaneDesc
-                : t.world.objectives.ENTER_SHOP}
+                ? language === 'bn'
+                  ? '৩ জন ভিন্ন অংশগ্রহণকারীর সাথে ৩ডি সেমিনারে অংশ নিন ও ৬-মাত্রার মূল্যায়ন পান।'
+                  : 'Join 3 distinct seated NPCs in an interactive 3D seminar with 6-dimension assessment.'
+                : language === 'bn'
+                  ? 'সংলাপের মানচিত্র, ধারণা ও সিমুলেশনসহ প্রশ্ন করার দক্ষতা ধাপে ধাপে আয়ত্ত করুন।'
+                  : 'Build questioning mastery step by step with an interactive conversation map and simulation.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => (shopCompleted ? onNavigate('ai_training') : onEnterWorld())}
+            onClick={() => (shopCompleted ? onOpenSmartRoom() : onNavigate('skills'))}
             className="mt-5 inline-flex items-center gap-2 self-start text-sm font-semibold text-violet-300 hover:text-white"
           >
-            <span>{shopCompleted ? t.nav.ai_training : t.home.enterWorldCta}</span>
+            <span>
+              {shopCompleted
+                ? language === 'bn'
+                  ? '৩ডি সেমিনার শুরু করুন'
+                  : 'Enter 3D Seminar'
+                : t.nav.skills}
+            </span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
@@ -257,6 +304,7 @@ export function HomeView({
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {SCORE_META.map((item) => {
             const val = profile.skillScores[item.key];
+            const evStatus = profile.skillScoreEvidence?.[item.key] ?? 'not_assessed';
             return (
               <div
                 key={item.key}
@@ -269,10 +317,19 @@ export function HomeView({
                       {t.status.notAssessed}
                     </div>
                   ) : (
-                    <div className="text-2xl font-extrabold text-violet-300 tabular-nums">
-                      {val}
-                      <span className="ml-1 text-xs font-normal text-slate-400">/100</span>
-                    </div>
+                    <>
+                      <div className="text-2xl font-extrabold text-violet-300 tabular-nums">
+                        {val}
+                        <span className="ml-1 text-xs font-normal text-slate-400">/100</span>
+                      </div>
+                      <div
+                        className={`mt-1 text-[11px] font-semibold ${
+                          evStatus === 'assessed' ? 'text-emerald-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {evidenceLabel(evStatus)}
+                      </div>
+                    </>
                   )}
                   <div className="mt-1 text-[11px] text-slate-500">
                     {item.sourceHint[language]}

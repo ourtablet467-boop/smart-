@@ -386,6 +386,33 @@ export function buildGroceryShop(textures: WorldTextureSet): THREE.Group {
   soapDisplay.position.set(-7.3, 1.15, -5.1);
   shop.add(soapDisplay);
 
+  // Interior shelf label strip (procedural canvas texture) for clearer visual landmarking
+  const labelCanvas = document.createElement('canvas');
+  labelCanvas.width = 512;
+  labelCanvas.height = 96;
+  const lCtx = labelCanvas.getContext('2d');
+  if (lCtx) {
+    lCtx.fillStyle = '#0f172a';
+    lCtx.fillRect(0, 0, 512, 96);
+    lCtx.strokeStyle = '#f59e0b';
+    lCtx.lineWidth = 6;
+    lCtx.strokeRect(4, 4, 504, 88);
+    lCtx.fillStyle = '#fef3c7';
+    lCtx.font = 'bold 34px sans-serif';
+    lCtx.textAlign = 'center';
+    lCtx.textBaseline = 'middle';
+    lCtx.fillText('SOAP & DAILY CARE • সাবান', 256, 48);
+  }
+  const shelfLabelTex = new THREE.CanvasTexture(labelCanvas);
+  shelfLabelTex.colorSpace = THREE.SRGBColorSpace;
+  const shelfHeader = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 0.52),
+    new THREE.MeshBasicMaterial({ map: shelfLabelTex }),
+  );
+  shelfHeader.position.set(-7.22, 2.55, -6.3);
+  shelfHeader.rotation.y = Math.PI / 2;
+  shop.add(shelfHeader);
+
   // Shop Counter (right-back interior)
   const counterBase = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.04, 1.15), woodMat);
   counterBase.position.set(-2.5, 0.56, -7.35);
@@ -423,7 +450,7 @@ export function buildGroceryShop(textures: WorldTextureSet): THREE.Group {
   sack2.scale.set(0.9, 0.85, 0.9);
   shop.add(sack1, sack2);
 
-  // Warm interior hanging bulb & unshadowed PointLight
+  // Warm interior hanging bulb & unshadowed PointLight for clearer shelf/counter contrast
   const bulbMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.14, 12, 12),
     new THREE.MeshBasicMaterial({ color: 0xfff3c4 }),
@@ -431,8 +458,8 @@ export function buildGroceryShop(textures: WorldTextureSet): THREE.Group {
   bulbMesh.position.set(-4.3, 3.35, -6.2);
   shop.add(bulbMesh);
 
-  const shopLight = new THREE.PointLight(0xffdfa8, 12, 16, 1.5);
-  shopLight.position.set(-4.3, 3.1, -6.0);
+  const shopLight = new THREE.PointLight(0xffe5b8, 18, 18, 1.4);
+  shopLight.position.set(-4.4, 3.05, -5.85);
   shop.add(shopLight);
 
   // Subtle shop entrance floor guide mat

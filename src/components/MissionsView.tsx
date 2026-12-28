@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { SKILLS } from '../data/curriculum';
 import { UPCOMING_MISSION_CATEGORIES } from '../data/futureSystems';
 import { FIRST_SHOP_MISSION } from '../data/shopMission';
+import { SMART_ROOM_SEMINAR_META } from '../data/smartRoomScenario';
 import { translations } from '../data/translations';
 import { addRealWorldPracticeLog } from '../game/progressionEngine';
 import type { Language, UserProfile } from '../types/domain';
@@ -11,6 +12,7 @@ interface MissionsViewProps {
   language: Language;
   profile: UserProfile;
   onEnterWorld: () => void;
+  onOpenSmartRoom: () => void;
   onUpdateProfile: (profile: UserProfile) => void;
 }
 
@@ -18,6 +20,7 @@ export function MissionsView({
   language,
   profile,
   onEnterWorld,
+  onOpenSmartRoom,
   onUpdateProfile,
 }: MissionsViewProps) {
   const t = translations[language];
@@ -29,6 +32,15 @@ export function MissionsView({
 
   const shopDone = profile.missionHistory.some(
     (m) => m.missionId === FIRST_SHOP_MISSION.id && m.state === 'COMPLETED',
+  );
+  const hasActiveShop = Boolean(
+    profile.activeShopSession && profile.activeShopSession.attempt.state !== 'COMPLETED',
+  );
+  const seminarDone = profile.smartRoomHistory.some(
+    (r) => r.scenarioId === SMART_ROOM_SEMINAR_META.id && r.state === 'COMPLETED',
+  );
+  const hasActiveSeminar = Boolean(
+    profile.activeSmartRoomAttempt && profile.activeSmartRoomAttempt.state !== 'COMPLETED',
   );
 
   const handleSavePractice = (e: React.FormEvent) => {
@@ -55,37 +67,103 @@ export function MissionsView({
         <p className="mt-1.5 text-sm text-slate-300">{t.missions.subtitle}</p>
       </section>
 
-      {/* Available Mission */}
-      <section className="rounded-xl border border-violet-500/50 bg-[#0F1629] p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-emerald-400">
-            {shopDone ? t.status.completed : t.status.available}
-          </span>
-          <span className="text-slate-400 tabular-nums">
-            +{FIRST_SHOP_MISSION.xpReward} XP · {FIRST_SHOP_MISSION.estimatedMinutes}{' '}
-            {language === 'bn' ? 'মিনিট' : 'min'}
-          </span>
-        </div>
-        <h2 className="mt-2 text-xl font-bold text-white">
-          {FIRST_SHOP_MISSION.title[language]}
-        </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">
-          {FIRST_SHOP_MISSION.description[language]}
-        </p>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="font-mono text-xs text-violet-300">
-            {FIRST_SHOP_MISSION.skillIds.join(' · ')}
+      {/* Available Playable Missions */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section className="flex flex-col justify-between rounded-xl border border-violet-500/50 bg-[#0F1629] p-6">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-emerald-400">
+                {hasActiveShop
+                  ? language === 'bn'
+                    ? 'চলমান · রিজিউম করুন'
+                    : 'In Progress'
+                  : shopDone
+                    ? t.status.completed
+                    : t.status.available}
+              </span>
+              <span className="text-slate-400 tabular-nums">
+                +{FIRST_SHOP_MISSION.xpReward} XP · {FIRST_SHOP_MISSION.estimatedMinutes}{' '}
+                {language === 'bn' ? 'মিনিট' : 'min'}
+              </span>
+            </div>
+            <h2 className="mt-2 text-xl font-bold text-white">
+              {FIRST_SHOP_MISSION.title[language]}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {FIRST_SHOP_MISSION.description[language]}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onEnterWorld}
-            className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
-          >
-            <span>{shopDone ? t.missions.replayMission : t.missions.startMission}</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </section>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="font-mono text-xs text-violet-300">
+              {FIRST_SHOP_MISSION.skillIds.join(' · ')}
+            </div>
+            <button
+              type="button"
+              onClick={onEnterWorld}
+              className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+            >
+              <span>
+                {hasActiveShop
+                  ? language === 'bn'
+                    ? 'মিশন চালিয়ে যান'
+                    : 'Resume Mission'
+                  : shopDone
+                    ? t.missions.replayMission
+                    : t.missions.startMission}
+              </span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+
+        <section className="flex flex-col justify-between rounded-xl border border-violet-500/40 bg-[#0F1629] p-6">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-emerald-400">
+                {hasActiveSeminar
+                  ? language === 'bn'
+                    ? 'চলমান · রিজিউম করুন'
+                    : 'In Progress'
+                  : seminarDone
+                    ? t.status.completed
+                    : `${t.status.available} · Alpha`}
+              </span>
+              <span className="text-slate-400 tabular-nums">
+                +{SMART_ROOM_SEMINAR_META.xpReward} XP · 3 NPCs
+              </span>
+            </div>
+            <h2 className="mt-2 text-xl font-bold text-white">
+              {SMART_ROOM_SEMINAR_META.title[language]}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {SMART_ROOM_SEMINAR_META.subtitle[language]}
+            </p>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="font-mono text-xs text-violet-300">
+              {SMART_ROOM_SEMINAR_META.skillIds.join(' · ')}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSmartRoom}
+              className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+            >
+              <span>
+                {hasActiveSeminar
+                  ? language === 'bn'
+                    ? 'সেমিনার চালিয়ে যান'
+                    : 'Resume Seminar'
+                  : seminarDone
+                    ? t.missions.replayMission
+                    : language === 'bn'
+                      ? '৩ডি সেমিনার শুরু'
+                      : 'Enter Seminar'}
+              </span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      </div>
 
       {/* Upcoming Mission Categories */}
       <section>
@@ -227,9 +305,14 @@ export function MissionsView({
                   key={log.id}
                   className="rounded-lg border border-[#1E2747] bg-[#0B1124] p-3 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-white">{log.title[language]}</span>
-                    <span className="font-mono text-violet-300">{log.skillId}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-amber-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        {language === 'bn' ? 'স্ব-ঘোষিত' : 'Self-Reported'}
+                      </span>
+                      <span className="font-mono text-violet-300">{log.skillId}</span>
+                    </div>
                   </div>
                   {log.selfReflection && (
                     <p className="mt-1 text-slate-300">{log.selfReflection}</p>

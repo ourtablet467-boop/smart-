@@ -44,8 +44,8 @@ export const LEARNING_MODES: LearningMode[] = [
     },
     status: 'available',
     implementedDetail: {
-      bn: 'নিয়মভিত্তিক দোকানদার সংলাপ চালু (ঐচ্ছিক জেমিনি সার্ভার রুট প্রস্তুত)।',
-      en: 'Deterministic shopkeeper dialogue active; optional Gemini server route ready.',
+      bn: 'দোকানদার ও স্মার্ট রুম আলফা সেমিনারের (৩ জন এনপিসি) সংলাপ চালু; ঐচ্ছিক জেমিনি সার্ভার রুট প্রস্তুত।',
+      en: 'Shopkeeper & Smart Room Alpha (3 NPCs) deterministic dialogues active; optional Gemini server route ready.',
     },
   },
   {
@@ -83,8 +83,8 @@ export const LEARNING_MODES: LearningMode[] = [
     },
     status: 'in_development',
     implementedDetail: {
-      bn: 'দোকান চ্যালেঞ্জ ও প্যাট্রিক জেন ল্যাবের ১টি প্রোটোটাইপ চালু আছে।',
-      en: 'Shop knowledge challenge & 1 Patrick Jane Lab prototype active.',
+      bn: 'দোকান চ্যালেঞ্জ, স্মার্ট রুম আলফা ও প্যাট্রিক জেন ল্যাবের পর্যবেক্ষণ চ্যালেঞ্জ চালু আছে।',
+      en: 'Shop challenge, Smart Room Alpha assessment & upgraded Patrick Jane Lab scenario active.',
     },
   },
 ];
@@ -297,7 +297,7 @@ const RAW_SKILLS_BY_UNIVERSE: Record<string, { domain: IntelligenceDomain; modes
       ['U1-S01', 'Conversation Initiation', 'কথোপকথন শুরু করা', 'Starting polite, natural interactions with context.', 'available', 'first_shop_visit'],
       ['U1-S02', 'Conversation Flow', 'কথোপকথনের ধারাবাহিকতা', 'Maintaining smooth turn-taking and relevant responses.', 'in_development'],
       ['U1-S03', 'Active Listening & Fast Speech Processing', 'সক্রিয় শ্রবণ ও দ্রুত কথা বোঝা', 'Catching key details when others speak quickly.'],
-      ['U1-S04', 'Questioning & Follow-up Techniques', 'প্রশ্ন ও ফলো-আপ কৌশল', 'Asking clear follow-up questions to reduce confusion.', 'available', 'first_shop_visit'],
+      ['U1-S04', 'Questioning & Follow-up Techniques', 'প্রশ্ন ও ফলো-আপ কৌশল', 'Asking clear follow-up questions to reduce confusion. Full 10-stage learning player available.', 'available', 'first_shop_visit'],
       ['U1-S05', 'Standard Bengali Fluency', 'প্রমিত বাংলা সাবলীলতা', 'Clear standard Bengali for formal and cross-regional settings.'],
       ['U1-S06', 'Formal & Professional Communication', 'আনুষ্ঠানিক ও পেশাদার যোগাযোগ', 'Respectful phrasing in institutions, interviews, and offices.'],
       ['U1-S07', 'Dialect Adaptation', 'আঞ্চলিক ভাষার সাথে মানিয়ে নেওয়া', 'Adapting across contexts while respecting every regional identity.'],
@@ -395,7 +395,7 @@ const RAW_SKILLS_BY_UNIVERSE: Record<string, { domain: IntelligenceDomain; modes
       ['U7-S03', 'Hospital Reception & Navigation', 'হাসপাতালের রিসেপশন ও নেভিগেশন', 'Finding departments, serials, and asking reception clearly.'],
       ['U7-S04', 'Bank & ATM Awareness', 'ব্যাংক ও এটিএম সচেতনতা', 'Basic account counters, privacy at ATMs, and slip checks.'],
       ['U7-S05', 'Government Office Procedures', 'সরকারি অফিসের প্রক্রিয়া', 'Preparing forms, understanding queues, and polite inquiries.'],
-      ['U7-S06', 'Shopping Mall Navigation', 'শপিং মল ও দোকান পরিচিতি', 'Locating sections, comparing items, and polite shop visits.', 'available', 'first_shop_visit'],
+      ['U7-S06', 'Shopping Mall Navigation', 'শপিং মল ও দোকান পরিচিতি', 'Locating sections, comparing items, and multi-floor mall visits (full mall mission planned).', 'in_development'],
       ['U7-S07', 'Courier & Parcel Services', 'কুরিয়ার ও পার্সেল সেবা', 'Addressing, tracking receipts, and checking parcel condition.'],
       ['U7-S08', 'Public Event & Conference Etiquette', 'অনুষ্ঠান ও সম্মেলনের আদবকেতা', 'Entering sessions, introductions, and audience etiquette.'],
       ['U7-S09', 'Professional Office Behaviour', 'পেশাদার অফিস আচরণ', 'Punctuality, workspace respect, and clear updates.'],
@@ -466,9 +466,22 @@ export const SKILLS: Skill[] = INTELLIGENCE_UNIVERSES.flatMap((universe) => {
     languages: ['bn', 'en'],
     learningModes: def.modes,
     recommendedStages:
-      status === 'available'
-        ? ['introduction', 'visual_learning', 'ai_simulation', 'challenge', 'reflection']
-        : ['introduction', 'visual_learning', 'concepts', 'guided_practice', 'real_mission'],
+      id === 'U1-S04'
+        ? [
+            'introduction',
+            'visual_learning',
+            'concepts',
+            'guided_practice',
+            'ai_simulation',
+            'challenge',
+            'real_mission',
+            'mastery_test',
+            'reflection',
+            'adaptive_test',
+          ]
+        : status === 'available'
+          ? ['introduction', 'visual_learning', 'ai_simulation', 'challenge', 'reflection']
+          : ['introduction', 'visual_learning', 'concepts', 'guided_practice', 'real_mission'],
     status,
     missionId,
   }));
@@ -515,12 +528,36 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
     id: 'real_world_starter',
     title: { bn: 'বাস্তব জীবনের প্রথম ধাপ', en: 'Real-World Step' },
     description: {
-      bn: 'পৃথকভাবে অন্তত ১টি নিরাপদ বাস্তব-জগতের অনুশীলন লিপিবদ্ধ করেছেন।',
-      en: 'Logged at least 1 safe real-world practice record separately.',
+      bn: 'পৃথকভাবে অন্তত ১টি নিরাপদ বাস্তব-জগতের স্ব-প্রতিবেদিত অনুশীলন লিপিবদ্ধ করেছেন।',
+      en: 'Logged at least 1 safe self-reported real-world practice record separately.',
     },
     criteriaNote: {
       bn: '১টি নিরাপদ বাস্তব অনুশীলন যোগ করলে',
       en: 'Log 1 safe real-world practice entry',
+    },
+  },
+  {
+    id: 'smart_room_seminar_complete',
+    title: { bn: 'সেমিনার অংশগ্রহণকারী', en: 'Seminar Contributor' },
+    description: {
+      bn: 'স্মার্ট রুম আলফায় (বিশ্ববিদ্যালয় সেমিনার) ৩ জন চরিত্রের সাথে আলোচনা সম্পন্ন করেছেন।',
+      en: 'Completed the 3-NPC University Seminar scenario in Smart Room Alpha.',
+    },
+    criteriaNote: {
+      bn: 'স্মার্ট রুম আলফা সেমিনার সম্পন্ন করলে',
+      en: 'Complete Smart Room Alpha University Seminar',
+    },
+  },
+  {
+    id: 'skill_u1_s04_master',
+    title: { bn: 'প্রশ্ন ও ফলো-আপ দক্ষ', en: 'Questioning Path Complete' },
+    description: {
+      bn: 'U1-S04 এর সম্পূর্ণ ১০-ধাপের লার্নিং প্লেয়ার সম্পন্ন করেছেন।',
+      en: 'Completed all 10 stages of the U1-S04 Questioning & Follow-up learning path.',
+    },
+    criteriaNote: {
+      bn: 'U1-S04 এর ১০টি ধাপ সম্পন্ন করলে',
+      en: 'Complete all 10 stages of U1-S04',
     },
   },
 ];

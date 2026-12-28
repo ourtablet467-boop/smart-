@@ -1,14 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AITrainingView } from './components/AITrainingView';
 import { AppShell } from './components/AppShell';
 import { ExploreWorldView } from './components/ExploreWorldView';
 import { HomeView } from './components/HomeView';
 import { MissionsView } from './components/MissionsView';
 import { ProfileView } from './components/ProfileView';
+import { SkillLearningPlayer } from './components/SkillLearningPlayer';
 import { SkillUniverseView } from './components/SkillUniverseView';
-import { fetchAiServiceStatus } from './services/aiService';
-import { loadGuestProfile, resetGuestProfile, saveGuestProfile } from './services/persistence';
-import type { AppSection, Language, MissionAttempt, UserProfile } from './types/domain';
+import { SmartRoomModal } from './components/SmartRoomModal';
+import { SMART_ROOM_SEMINAR_META } from './data/smartRoomScenario';
+import { U1_S04_SKILL_ID, U1_S04_XP_REWARD } from './data/u1s04LearningContent';
+import {
+  completeSkillLearningPath,
+  completeSmartRoomAndAwardXp,
+} from './game/progressionEngine';
+import { fetchAiServiceStatus, type AiServiceStatus } from './services/aiService';
+import {
+  loadGuestProfileWithMeta,
+  resetGuestProfile,
+  saveGuestProfile,
+} from './services/persistence';
+import type {
+  ActiveShopSession,
+  AppSection,
+  Language,
+  MissionAttempt,
+  SkillLearningProgress,
+  SmartRoomAttempt,
+  UserProfile,
+} from './types/domain';
 
 function getInitialSection(): AppSection {
   if (typeof window === 'undefined') return 'home';
@@ -18,9 +38,18 @@ function getInitialSection(): AppSection {
 }
 
 export default function App() {
-  const [profile, setProfile] = useState<UserProfile>(() => loadGuestProfile());
+  const [bootMeta] = useState(() => loadGuestProfileWithMeta());
+  const [profile, setProfile] = useState<UserProfile>(bootMeta.profile);
+  const [storageWarning, setStorageWarning] = useState<string | null>(bootMeta.warning);
   const [activeSection, setActiveSection] = useState<AppSection>(() => getInitialSection());
-  const [aiConfigured, setAiConfigured] = useState(false);
+  const [smartRoomOpen, setSmartRoomOpen] = useState(false);
+  const [activeSkillPlayerId, setActiveSkillPlayerId] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiServiceStatus>({
+    configured: false,
+    status: 'unavailable',
+    provider: 'none',
+    model: null,
+  });
 
   // Sync document language attribute & dataset state for accessibility & verification
   useEffect(() => {
@@ -28,9 +57,10 @@ export default function App() {
   }, [profile.language]);
 
   useEffect(() => {
-    document.body.dataset.state = activeSection === 'world' ? 'playing' : 'menu';
+    document.body.dataset.state =
+      activeSection === 'world' || smartRoomOpen || activeSkillPlayerId ? 'playing' : 'menu';
     document.body.dataset.section = activeSection;
-  }, [activeSection]);
+  }, [activeSection, smartRoomOpen, activeSkillPlayerId]);
 
   // Persist Guest Mode profile locally on changes
   useEffect(() => {
@@ -41,93 +71,204 @@ export default function App() {
   useEffect(() => {
     let active = true;
     fetchAiServiceStatus().then((status) => {
-      if (active) setAiConfigured(status.configured);
+      if (active) setAiStatus(status);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const handleToggleLanguage = (lang: Language) => {
+  const handleToggleLanguage = useCallback((lang: Language) => {
     setProfile((prev) => ({ ...prev, language: lang }));
-  };
+  }, []);
 
-  const handleMissionComplete = (
-    updatedProfile: UserProfile,
-    _finalizedAttempt: MissionAttempt,
-    _xpNewlyAwarded: number,
-  ) => {
-    setProfile(updatedProfile);
-  };
+  const handleMissionComplete = useCallback(
+    (
+      updatedProfile: UserProfile,
+      _finalizedAttempt: MissionAttempt,
+      _xpNewlyAwarded: number,
+    ) => {
+      setProfile(updatedProfile);
+    },
+    [],
+  );
 
-  const handleResetProfile = () => {
+  const handleSaveShopSession = useCallback((session: ActiveShopSession | null) => {
+    setProfile((prev) => ({
+      ...prev,
+      activeShopSession: session,
+      updatedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const handleSaveSmartRoomAttempt = useCallback((attempt: SmartRoomAttempt | null) => {
+    setProfile((prev) => ({
+      ...prev,
+      activeSmartRoomAttempt: attempt,
+      updatedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const handleCompleteSmartRoom = useCallback(
+    (finalizedAttempt: SmartRoomAttempt): { xpNewlyAwarded: number } => {
+      let awarded = 0;
+      setProfile((prev) => {
+        const res = completeSmartRoomAndAwardXp(
+          prev,
+          finalizedAttempt,
+          SMART_ROOM_SEMINAR_META.xpReward,
+          SMART_ROOM_SEMINAR_META.skillIds,
+        );
+        awarded = res.xpNewlyAwarded;
+        return res.profile;
+      });
+      return { xpNewlyAwarded: awarded };
+    },
+    [],
+  );
+
+  const handleSaveSkillProgress = useCallback((progress: SkillLearningProgress) => {
+    setProfile((prev) => ({
+      ...prev,
+      skillLearningProgress: {
+        ...prev.skillLearningProgress,
+        [progress.skillId]: progress,
+      },
+      updatedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const handleCompleteSkill = useCallback(
+    (progress: SkillLearningProgress): { xpNewlyAwarded: number } => {
+      let awarded = 0;
+      setProfile((prev) => {
+        const res = completeSkillLearningPath(prev, progress, U1_S04_XP_REWARD);
+        awarded = res.xpNewlyAwarded;
+        return res.profile;
+      });
+      return { xpNewlyAwarded: awarded };
+    },
+    [],
+  );
+
+  const handleResetProfile = useCallback(() => {
     const fresh = resetGuestProfile();
     setProfile(fresh);
-  };
+    setStorageWarning(null);
+  }, []);
 
   return (
-    <AppShell
-      activeSection={activeSection}
-      onSelectSection={setActiveSection}
-      language={profile.language}
-      onToggleLanguage={handleToggleLanguage}
-    >
-      {activeSection === 'home' && (
-        <HomeView
-          profile={profile}
+    <>
+      <AppShell
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        language={profile.language}
+        onToggleLanguage={handleToggleLanguage}
+      >
+        {storageWarning && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-950/40 px-4 py-2.5 text-xs text-amber-200">
+            <span>{storageWarning}</span>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(null)}
+              className="shrink-0 font-semibold text-amber-300 hover:text-white"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        {activeSection === 'home' && (
+          <HomeView
+            profile={profile}
+            language={profile.language}
+            aiStatus={aiStatus}
+            onNavigate={setActiveSection}
+            onEnterWorld={() => setActiveSection('world')}
+            onOpenSmartRoom={() => setSmartRoomOpen(true)}
+          />
+        )}
+
+        {activeSection === 'world' && (
+          <ExploreWorldView
+            language={profile.language}
+            profile={profile}
+            aiConfigured={aiStatus.configured}
+            initialSession={profile.activeShopSession}
+            onSaveSession={handleSaveShopSession}
+            onExit={() => setActiveSection('home')}
+            onMissionComplete={handleMissionComplete}
+            onGoToProfile={() => setActiveSection('profile')}
+          />
+        )}
+
+        {activeSection === 'skills' && (
+          <SkillUniverseView
+            language={profile.language}
+            profile={profile}
+            onEnterWorld={() => setActiveSection('world')}
+            onOpenSkillPlayer={(id) => setActiveSkillPlayerId(id)}
+          />
+        )}
+
+        {activeSection === 'ai_training' && (
+          <AITrainingView
+            language={profile.language}
+            profile={profile}
+            aiStatus={aiStatus}
+            onEnterWorld={() => setActiveSection('world')}
+            onOpenSmartRoom={() => setSmartRoomOpen(true)}
+            onUpdateProfile={setProfile}
+          />
+        )}
+
+        {activeSection === 'missions' && (
+          <MissionsView
+            language={profile.language}
+            profile={profile}
+            onEnterWorld={() => setActiveSection('world')}
+            onOpenSmartRoom={() => setSmartRoomOpen(true)}
+            onUpdateProfile={setProfile}
+          />
+        )}
+
+        {activeSection === 'profile' && (
+          <ProfileView
+            language={profile.language}
+            profile={profile}
+            onToggleLanguage={handleToggleLanguage}
+            onResetProfile={handleResetProfile}
+          />
+        )}
+      </AppShell>
+
+      {/* Full-screen Smart Room Alpha 3D Seminar Overlay */}
+      {smartRoomOpen && (
+        <SmartRoomModal
           language={profile.language}
-          aiConfigured={aiConfigured}
-          onNavigate={setActiveSection}
-          onEnterWorld={() => setActiveSection('world')}
+          initialAttempt={profile.activeSmartRoomAttempt}
+          aiConfigured={aiStatus.configured}
+          onSaveAttempt={handleSaveSmartRoomAttempt}
+          onComplete={handleCompleteSmartRoom}
+          onClose={() => setSmartRoomOpen(false)}
         />
       )}
 
-      {activeSection === 'world' && (
-        <ExploreWorldView
+      {/* Full-screen 10-Stage U1-S04 Skill Learning Player Overlay */}
+      {activeSkillPlayerId === U1_S04_SKILL_ID && (
+        <SkillLearningPlayer
           language={profile.language}
-          profile={profile}
-          aiConfigured={aiConfigured}
-          onExit={() => setActiveSection('home')}
-          onMissionComplete={handleMissionComplete}
-          onGoToProfile={() => setActiveSection('profile')}
+          initialProgress={profile.skillLearningProgress?.[U1_S04_SKILL_ID]}
+          aiConfigured={aiStatus.configured}
+          onSaveProgress={handleSaveSkillProgress}
+          onCompleteSkill={handleCompleteSkill}
+          onOpenSmartRoom={() => {
+            setActiveSkillPlayerId(null);
+            setSmartRoomOpen(true);
+          }}
+          onClose={() => setActiveSkillPlayerId(null)}
         />
       )}
-
-      {activeSection === 'skills' && (
-        <SkillUniverseView
-          language={profile.language}
-          profile={profile}
-          onEnterWorld={() => setActiveSection('world')}
-        />
-      )}
-
-      {activeSection === 'ai_training' && (
-        <AITrainingView
-          language={profile.language}
-          profile={profile}
-          aiConfigured={aiConfigured}
-          onEnterWorld={() => setActiveSection('world')}
-          onUpdateProfile={setProfile}
-        />
-      )}
-
-      {activeSection === 'missions' && (
-        <MissionsView
-          language={profile.language}
-          profile={profile}
-          onEnterWorld={() => setActiveSection('world')}
-          onUpdateProfile={setProfile}
-        />
-      )}
-
-      {activeSection === 'profile' && (
-        <ProfileView
-          language={profile.language}
-          profile={profile}
-          onToggleLanguage={handleToggleLanguage}
-          onResetProfile={handleResetProfile}
-        />
-      )}
-    </AppShell>
+    </>
   );
 }
