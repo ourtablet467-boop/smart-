@@ -150,3 +150,60 @@ export async function requestArgumentFeedbackAi(params: {
     };
   }
 }
+
+export async function requestVoiceFeedbackAi(params: {
+  personaId: 'presenter' | 'educator' | 'speaker';
+  promptId: string;
+  transcript: string;
+  durationSec: number;
+  language: Language;
+  userConfirmed: boolean;
+}): Promise<AiDialogueResponse> {
+  if (params.userConfirmed !== true) {
+    return {
+      ok: false,
+      source: 'unavailable',
+      error: 'Explicit user confirmation is required before sending transcript text for AI feedback.',
+    };
+  }
+
+  try {
+    // Strictly construct a text-only object — never forward blobs, MediaStreams, or samples
+    const payload = {
+      personaId: params.personaId,
+      promptId: params.promptId,
+      transcript: params.transcript.trim().slice(0, 3000),
+      durationSec: Number.isFinite(params.durationSec) ? Math.max(0, Math.round(params.durationSec * 10) / 10) : 0,
+      language: params.language,
+      userConfirmed: true as const,
+    };
+
+    const res = await fetch('/api/ai/voice-feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      reply?: string;
+      error?: string;
+    };
+
+    if (!res.ok || !data.ok || !data.reply) {
+      return {
+        ok: false,
+        source: 'unavailable',
+        error: data.error ?? 'AI transcript coaching unavailable right now. Local coaching remains active.',
+      };
+    }
+
+    return { ok: true, reply: data.reply, source: 'gemini_live' };
+  } catch {
+    return {
+      ok: false,
+      source: 'unavailable',
+      error: 'Could not reach voice feedback route. Local deterministic coaching remains active.',
+    };
+  }
+}

@@ -312,7 +312,7 @@ export const VOICE_PERSONAS: VoicePersona[] = [
       bn: 'আজকের আবহাওয়া ও যানবাহনের পরিস্থিতি ৩০ সেকেন্ডে স্পষ্টভাবে উপস্থাপন করুন।',
       en: 'Summarize a neighbourhood notice clearly in 30 seconds.',
     },
-    status: 'planned',
+    status: 'available',
   },
   {
     id: 'educator',
@@ -330,7 +330,7 @@ export const VOICE_PERSONAS: VoicePersona[] = [
       bn: 'ইউনিট প্রাইস তুলনা করে কীভাবে সাশ্রয় করা যায় তা একজন নতুন ক্রেতাকে বোঝান।',
       en: 'Explain unit-price comparison simply to a first-time shopper.',
     },
-    status: 'planned',
+    status: 'available',
   },
   {
     id: 'speaker',
@@ -348,7 +348,7 @@ export const VOICE_PERSONAS: VoicePersona[] = [
       bn: 'কেন কেনার আগে মেয়াদ যাচাই করা জরুরি — ৪৫ সেকেন্ডে যুক্তি দিন।',
       en: 'Present a calm 45-second case for checking expiry dates before buying.',
     },
-    status: 'planned',
+    status: 'available',
   },
 ];
 

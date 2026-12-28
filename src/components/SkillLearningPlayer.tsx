@@ -9,6 +9,9 @@ import {
   getUniqueValidCompletedStages,
   isCourseStageRequirementMet,
 } from '../game/skillCourseEngine';
+import { VOICE_PERSONA_CONFIGS } from '../data/voiceLabData';
+import { U3_S06_MIN_RECORDING_SEC } from '../data/u3s06LearningContent';
+import { validateVoiceRecordingEvidence } from '../game/voiceLabEngine';
 import { askShopkeeperAi } from '../services/aiService';
 import type {
   CompletionAwardResult,
@@ -17,8 +20,10 @@ import type {
   SkillLearningProgress,
   TapComponentId,
   TapTypeId,
+  VoicePracticeEvidence,
 } from '../types/domain';
 import TapLabScene from '../world/TapLabScene';
+import { VoiceRecorderLab } from './VoiceRecorderLab';
 
 interface SkillLearningPlayerProps {
   courseId: string;
@@ -357,7 +362,21 @@ export function SkillLearningPlayer({
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                {course.visualType === 'presentation_map' && (
+                  <div className="rounded-xl border border-indigo-500/40 bg-[#0B1124] px-4 py-3 text-xs text-indigo-200">
+                    {language === 'bn'
+                      ? 'উপস্থাপনার ৪-ধাপের কাঠামো: প্রতিটি ধাপে ক্লিক করে বাস্তব উদাহরণ দেখুন।'
+                      : '4-Step Briefing Structure: click each node below to inspect its example.'}
+                  </div>
+                )}
+
+                <div
+                  className={`grid gap-2 ${
+                    course.visualNodes.length <= 4
+                      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+                  }`}
+                >
                   {course.visualNodes.map((node, idx) => {
                     const active = node.id === selectedVisualNode?.id;
                     return (
@@ -484,6 +503,47 @@ export function SkillLearningPlayer({
                     onToggleWater={handleToggleWater}
                     onToggleMixerSide={handleToggleMixerSide}
                   />
+                )}
+
+                {course.simulationType === 'voice_lab_sim' && (
+                  <div className="space-y-3">
+                    <div
+                      className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                        validateVoiceRecordingEvidence(
+                          progress.voicePracticeEvidence,
+                          course.minRecordingDurationSec ?? U3_S06_MIN_RECORDING_SEC,
+                        ).valid
+                          ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {validateVoiceRecordingEvidence(
+                        progress.voicePracticeEvidence,
+                        course.minRecordingDurationSec ?? U3_S06_MIN_RECORDING_SEC,
+                      ).valid
+                        ? language === 'bn'
+                          ? `রেকর্ডিং প্রমাণ যাচাইকৃত (${progress.voicePracticeEvidence?.durationSec.toFixed(1)} সে.) — এবার নিচের ডেলিভারি কৌশলটি নির্বাচন করে পরবর্তী ধাপে যান।`
+                          : `Recording evidence verified (${progress.voicePracticeEvidence?.durationSec.toFixed(1)}s) — pick a delivery strategy below to continue.`
+                        : language === 'bn'
+                          ? `এই ধাপটি সম্পূর্ণ করতে কমপক্ষে ${course.minRecordingDurationSec ?? U3_S06_MIN_RECORDING_SEC} সেকেন্ডের একটি লোকাল ভয়েস রেকর্ড সম্পন্ন করুন এবং নিচের একটি বিকল্প নির্বাচন করুন।`
+                          : `Complete at least a ${course.minRecordingDurationSec ?? U3_S06_MIN_RECORDING_SEC}s local voice practice recording AND choose one delivery strategy below to unlock Stage 6.`}
+                    </div>
+                    <VoiceRecorderLab
+                      language={language}
+                      personaId="presenter"
+                      prompt={VOICE_PERSONA_CONFIGS.presenter.prompts[0]}
+                      aiConfigured={aiConfigured}
+                      initialEvidence={progress.voicePracticeEvidence}
+                      compact
+                      onPracticeSaved={(ev: VoicePracticeEvidence) => {
+                        setProgress((prev) => ({
+                          ...prev,
+                          voicePracticeEvidence: ev,
+                          updatedAt: new Date().toISOString(),
+                        }));
+                      }}
+                    />
+                  </div>
                 )}
 
                 <p className="text-sm text-slate-300">{course.simulationPrompt[language]}</p>

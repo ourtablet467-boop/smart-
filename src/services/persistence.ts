@@ -27,12 +27,14 @@ import {
   evaluateSmartRoomAttempt,
   getUniqueObservedNpcs,
 } from '../game/smartRoomEngine';
+import { sanitizeVoicePracticeRecord } from '../game/voiceLabEngine';
 import type {
   ActiveShopSession,
   RealWorldPractice,
   SkillLearningProgress,
   SmartRoomAttempt,
   UserProfile,
+  VoicePracticeRecord,
 } from '../types/domain';
 
 export const STORAGE_KEY_V2 = 'reality_quest_profile_v2';
@@ -421,6 +423,12 @@ export function migrateAndValidateProfile(rawJson: string | null): MigrationResu
       ? parsed.smartRoomHistory
           .map((sr) => validateSmartRoomAttempt(sr))
           .filter((sr): sr is SmartRoomAttempt => sr !== null)
+      : [],
+    voicePracticeHistory: Array.isArray(parsed.voicePracticeHistory)
+      ? parsed.voicePracticeHistory
+          .map((rec) => sanitizeVoicePracticeRecord(rec))
+          .filter((rec): rec is VoicePracticeRecord => rec !== null)
+          .slice(0, 60)
       : [],
     simulationMastery: isPlainObject(parsed.simulationMastery)
       ? (parsed.simulationMastery as UserProfile['simulationMastery'])

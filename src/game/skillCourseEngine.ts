@@ -1,5 +1,10 @@
 import { OFFICIAL_LEARNING_STAGES, OFFICIAL_STAGE_SET, getCourseDefinition } from '../data/courseRegistry';
 import type { CourseDefinition, LearningStageId, SkillLearningProgress } from '../types/domain';
+import {
+  MIN_VALID_RECORDING_SECONDS,
+  sanitizeVoicePracticeEvidence,
+  validateVoiceRecordingEvidence,
+} from './voiceLabEngine';
 
 export function createInitialCourseProgress(
   skillId: string,
@@ -109,8 +114,16 @@ export function isCourseStageRequirementMet(
       return true;
     case 'guided_practice':
       return hasValidGuidedPracticeAnswers(course, progress.guidedPracticeAnswers);
-    case 'ai_simulation':
-      return hasValidSimulationChoice(course, progress.simulationChoiceId);
+    case 'ai_simulation': {
+      if (!hasValidSimulationChoice(course, progress.simulationChoiceId)) {
+        return false;
+      }
+      if (course.simulationType === 'voice_lab_sim') {
+        const minSec = course.minRecordingDurationSec ?? MIN_VALID_RECORDING_SECONDS;
+        return validateVoiceRecordingEvidence(progress.voicePracticeEvidence, minSec).valid;
+      }
+      return true;
+    }
     case 'challenge':
       return hasValidChallengeChoice(course, progress.challengeQuestionId);
     case 'real_mission':
@@ -224,6 +237,13 @@ export function validateCourseCompletion(progress: SkillLearningProgress): Cours
   if (!hasValidSimulationChoice(course, progress.simulationChoiceId)) {
     errors.push('Simulation choice is missing or invalid.');
   }
+  if (course.simulationType === 'voice_lab_sim') {
+    const minSec = course.minRecordingDurationSec ?? MIN_VALID_RECORDING_SECONDS;
+    const voiceCheck = validateVoiceRecordingEvidence(progress.voicePracticeEvidence, minSec);
+    if (!voiceCheck.valid) {
+      errors.push(...voiceCheck.errors);
+    }
+  }
   if (!hasValidChallengeChoice(course, progress.challengeQuestionId)) {
     errors.push('Challenge choice is missing or invalid.');
   }
@@ -317,6 +337,7 @@ export function sanitizeSkillLearningProgress(
           ),
         ).slice(0, 40)
       : [],
+    voicePracticeEvidence: sanitizeVoicePracticeEvidence(raw.voicePracticeEvidence),
     masteryScore: null,
     xpAwarded: typeof raw.xpAwarded === 'number' && Number.isFinite(raw.xpAwarded) ? Math.max(0, raw.xpAwarded) : 0,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),

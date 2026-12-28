@@ -48,8 +48,8 @@ const SCORE_META: Array<{
     key: 'presentationIq',
     label: { bn: 'উপস্থাপনা সূচক (Presentation IQ)', en: 'Presentation IQ' },
     sourceHint: {
-      bn: 'ভয়েস ল্যাব চালুর পর মূল্যায়ন হবে',
-      en: 'Requires Voice & Performance Lab',
+      bn: 'U3-S06 ভয়েস কোর্স ও সেমিনার মূল্যায়ন থেকে',
+      en: 'Assessed via U3-S06 Voice Lab & seminar',
     },
   },
   {
@@ -265,8 +265,8 @@ export function HomeView({
                   ? 'স্মার্ট রুম আলফা: বিশ্ববিদ্যালয় সেমিনার'
                   : 'Smart Room Alpha: University Seminar'
                 : language === 'bn'
-                  ? 'U1-S04 ও U5-S01 (৩ডি ট্যাপ ল্যাব)'
-                  : 'U1-S04 & U5-S01 (3D Tap Lab)'}
+                  ? 'U1-S04, U5-S01 ও U3-S06 (ভয়েস ল্যাব)'
+                  : 'U1-S04, U5-S01 & U3-S06 (Voice Lab)'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {shopCompleted
@@ -274,8 +274,8 @@ export function HomeView({
                   ? '৩ জন ভিন্ন অংশগ্রহণকারীর সাথে ৩ডি সেমিনারে অংশ নিন ও ৬-মাত্রার মূল্যায়ন পান।'
                   : 'Join 3 distinct seated NPCs in an interactive 3D seminar with 6-dimension assessment.'
                 : language === 'bn'
-                  ? 'প্রশ্ন করার ১০-ধাপের কোর্স এবং ৩ডি ওয়াশবেসিনে ট্যাপ ও পানির কল চেনার প্রথম ব্যবহারিক ল্যাব চালু হয়েছে।'
-                  : 'Explore the 10-stage Questioning course and our first Practical Intelligence 3D Tap Lab.'}
+                  ? 'প্রশ্ন কৌশল, ৩ডি ট্যাপ ল্যাব এবং লোকাল ব্রাউজার রেকর্ডিংসহ নতুন ভয়েস ও উপস্থাপনা কোর্স চালু হয়েছে।'
+                  : 'Explore Questioning, the 3D Tap Lab, and our new local-first Voice & Presenter Delivery course.'}
             </p>
           </div>
           <button

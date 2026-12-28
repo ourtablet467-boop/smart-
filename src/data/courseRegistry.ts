@@ -25,6 +25,20 @@ import {
   U5_S01_VISUAL_NODES,
   U5_S01_XP_REWARD,
 } from './u5s01LearningContent';
+import {
+  U3_S06_ADAPTIVE_SCENARIO,
+  U3_S06_CHALLENGE,
+  U3_S06_CONCEPTS,
+  U3_S06_GUIDED_EXERCISES,
+  U3_S06_INTRO_POINTS,
+  U3_S06_MASTERY_QUESTIONS,
+  U3_S06_MIN_RECORDING_SEC,
+  U3_S06_ORDERED_STAGES,
+  U3_S06_SIMULATION_OPTIONS,
+  U3_S06_SKILL_ID,
+  U3_S06_PRESENTATION_NODES,
+  U3_S06_XP_REWARD,
+} from './u3s06LearningContent';
 
 export const OFFICIAL_LEARNING_STAGES: LearningStageId[] = [
   'introduction',
@@ -175,6 +189,74 @@ export const COURSE_REGISTRY: Record<string, CourseDefinition> = {
     },
     adaptiveScenario: U5_S01_ADAPTIVE_SCENARIO,
     bridgeToSmartRoom: false,
+  },
+  [U3_S06_SKILL_ID]: {
+    skillId: U3_S06_SKILL_ID,
+    universeId: 'U3',
+    domain: 'intellectual',
+    title: {
+      bn: 'সংবাদ-শৈলীর উপস্থাপনা (১০-ধাপের ভয়েস কোর্স)',
+      en: 'News Presenter-style Delivery (10-Stage Voice Lab)',
+    },
+    subtitle: {
+      bn: 'কাঠামোবদ্ধ তথ্য উপস্থাপনা, ব্রাউজার রেকর্ডিং, বিরতি ও স্পষ্ট সমাপ্তি',
+      en: 'Structured briefing map, browser voice practice, pacing & clear conclusions',
+    },
+    shortDescription: {
+      bn: 'স্পষ্ট তথ্য পরিবেশন, ৪-ধাপের উপস্থাপনা কাঠামো, লোকাল ভয়েস রেকর্ডিং সিমুলেশন, মাস্টারি টেস্ট এবং অ্যাডাপটিভ অনুশীলনসহ প্রথম সম্পূর্ণ ভয়েস কোর্স।',
+      en: 'First complete Voice & Performance course with a 4-step briefing map, privacy-first local recording lab, mastery check, reflection, and adaptive transfer.',
+    },
+    status: 'available',
+    xpReward: U3_S06_XP_REWARD,
+    achievementId: 'skill_u3_s06_master',
+    orderedStages: [...U3_S06_ORDERED_STAGES],
+    minReflectionLength: 8,
+    minRecordingDurationSec: U3_S06_MIN_RECORDING_SEC,
+    visualType: 'presentation_map',
+    simulationType: 'voice_lab_sim',
+    introPoints: U3_S06_INTRO_POINTS,
+    visualNodes: U3_S06_PRESENTATION_NODES,
+    concepts: U3_S06_CONCEPTS,
+    guidedExercises: U3_S06_GUIDED_EXERCISES,
+    simulationPrompt: {
+      bn: 'একটি ভয়েস অনুশীলন রেকর্ড করুন (কমপক্ষে ৩ সেকেন্ড) এবং নিচের পরিস্থিতি অনুযায়ী সঠিক ডেলিভারি পদ্ধতিটি বেছে নিন:',
+      en: 'Complete a voice practice take (at least 3s) and choose the clearest delivery strategy below:',
+    },
+    simulationOptions: U3_S06_SIMULATION_OPTIONS,
+    challenge: U3_S06_CHALLENGE,
+    realMission: {
+      heading: {
+        bn: 'নিরাপদ ও ঐচ্ছিক বাস্তব উপস্থাপনা অনুশীলন (স্ব-প্রতিবেদিত)',
+        en: 'Optional, Safe Real-World Briefing Practice (Self-Reported)',
+      },
+      description: {
+        bn: 'নিজে একা বা পরিচিত কোনো বন্ধু/পরিবারের সদস্যকে ৩০ সেকেন্ডে একটি সাধারণ তথ্য (যেমন কালকের সময়সূচি বা কোনো বিজ্ঞপ্তি) পরিষ্কার কাঠামোয় বলার চেষ্টা করুন। অডিও আপলোড বা অপরিচিতদের সামনে বলা বাধ্যতামূলক নয়।',
+        en: 'Practise delivering a calm 30-second everyday update alone or with a trusted friend/family member. No public speaking, uploads, or recordings required.',
+      },
+      notePlaceholder: {
+        bn: 'ঐচ্ছিক নোট: কোন তথ্যটি কীভাবে কাঠামোবদ্ধভাবে বলেছেন?',
+        en: 'Optional note: what update did you structure and practise?',
+      },
+      safetyNotice: {
+        bn: 'সকল অডিও কেবল আপনার ব্রাউজারে থাকে এবং কোনো সার্ভারে আপলোড হয় না।',
+        en: 'Audio recordings stay strictly on your device and are never uploaded.',
+      },
+      confirmLabel: {
+        bn: 'এটি ঐচ্ছিক, নিরাপদ ও স্ব-প্রতিবেদিত হিসেবে সংরক্ষিত থাকবে।',
+        en: 'I understand this practice is optional and self-reported.',
+      },
+    },
+    masteryQuestions: U3_S06_MASTERY_QUESTIONS,
+    reflectionPrompt: {
+      bn: 'নিজের রেকর্ড শুনে গতি, বিরতি ও স্পষ্ট সমাপ্তির কোন দিকটি ভালো লেগেছে এবং পরের বার কোনটি উন্নত করতে চান?',
+      en: 'After replaying your take, what worked well in your pacing, pauses, or closing — and what single tweak will you try next?',
+    },
+    reflectionPlaceholder: {
+      bn: 'কমপক্ষে এক বাক্যে আপনার প্রতিফলন লিখুন…',
+      en: 'Write at least one concise sentence…',
+    },
+    adaptiveScenario: U3_S06_ADAPTIVE_SCENARIO,
+    bridgeToSmartRoom: true,
   },
 };
 

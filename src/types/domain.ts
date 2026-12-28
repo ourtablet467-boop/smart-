@@ -487,6 +487,7 @@ export interface SkillLearningProgress {
   realMissionNote: string;
   realMissionConfirmed: boolean;
   labInteractions?: string[];
+  voicePracticeEvidence?: VoicePracticeEvidence;
   masteryScore: number | null;
   completedAt?: string;
   xpAwarded: number;
@@ -588,8 +589,9 @@ export interface CourseDefinition {
   achievementId: string;
   orderedStages: LearningStageId[];
   minReflectionLength: number;
-  visualType: 'flow_map' | 'tap_3d_lab';
-  simulationType: 'shop_dialogue' | 'tap_3d_sim';
+  minRecordingDurationSec?: number;
+  visualType: 'flow_map' | 'tap_3d_lab' | 'presentation_map';
+  simulationType: 'shop_dialogue' | 'tap_3d_sim' | 'voice_lab_sim';
   introPoints: Array<{ title: LocalizedText; body: LocalizedText }>;
   visualNodes: CourseVisualNode[];
   concepts: CourseConcept[];
@@ -641,13 +643,106 @@ export interface ObservationScenario {
   ethicsReminder: LocalizedText;
 }
 
+export type VoicePersonaId = 'presenter' | 'educator' | 'speaker';
+
 export interface VoicePersona {
-  id: 'presenter' | 'educator' | 'speaker';
+  id: VoicePersonaId;
   title: LocalizedText;
   subtitle: LocalizedText;
   focusAreas: LocalizedText[];
   samplePrompt: LocalizedText;
   status: FeatureStatus;
+}
+
+export interface VoicePracticePrompt {
+  id: string;
+  personaId: VoicePersonaId;
+  title: LocalizedText;
+  instruction: LocalizedText;
+  suggestedSeconds: number;
+  structureHint: LocalizedText;
+}
+
+export interface VoicePersonaConfig {
+  id: VoicePersonaId;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  description: LocalizedText;
+  objectives: LocalizedText[];
+  exampleStructure: Array<{
+    step: number;
+    label: LocalizedText;
+    tip: LocalizedText;
+  }>;
+  rubric: Array<{
+    id: string;
+    label: LocalizedText;
+    description: LocalizedText;
+  }>;
+  prompts: VoicePracticePrompt[];
+  accentHex: string;
+}
+
+export interface VoiceAudioMetrics {
+  durationSec: number;
+  avgRelativeAmplitude: number;
+  peakRelativeAmplitude: number;
+  silenceThresholdUsed: number;
+  approximatePauseCount: number;
+  approximatePauseDurationSec: number;
+  approximatePausePercent: number;
+  samplesAnalyzed: number;
+  hasValidAudioData: boolean;
+  limitationNote: LocalizedText;
+}
+
+export interface VoiceSpeakingRateEstimate {
+  tokenCountEstimate: number;
+  estimatedWpm: number | null;
+  isApproximate: true;
+  note: LocalizedText;
+}
+
+export interface VoicePracticeEvidence {
+  sessionId: string;
+  personaId: VoicePersonaId;
+  promptId: string;
+  durationSec: number;
+  mimeType: string;
+  metrics: VoiceAudioMetrics;
+  transcript: string;
+  speakingRate: VoiceSpeakingRateEstimate;
+  selfReviewChecks: string[];
+  selfReviewNote: string;
+  completedAt: string;
+}
+
+export interface VoicePracticeRecord {
+  id: string;
+  personaId: VoicePersonaId;
+  promptId: string;
+  promptTitle: LocalizedText;
+  durationSec: number;
+  approximatePauseCount: number;
+  approximatePausePercent: number;
+  approximateWpm: number | null;
+  transcript?: string;
+  selfReviewNote: string;
+  deterministicFeedback: string;
+  aiFeedback?: string;
+  savedRecordingId?: string;
+  createdAt: string;
+}
+
+export interface SavedAudioMetadata {
+  id: string;
+  personaId: VoicePersonaId;
+  promptId: string;
+  promptTitle: string;
+  mimeType: string;
+  durationSec: number;
+  sizeBytes: number;
+  createdAt: string;
 }
 
 export interface UserProfile {
@@ -661,6 +756,7 @@ export interface UserProfile {
   xpTransactions: XPTransaction[];
   missionHistory: MissionAttempt[];
   smartRoomHistory: SmartRoomAttempt[];
+  voicePracticeHistory: VoicePracticeRecord[];
   simulationMastery: Record<string, SimulationMastery>;
   realWorldPractice: RealWorldPractice[];
   unlockedAchievementIds: string[];

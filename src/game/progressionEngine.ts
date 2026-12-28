@@ -1,5 +1,6 @@
 import { FIRST_SHOP_MISSION } from '../data/shopMission';
 import { SMART_ROOM_SEMINAR_ID } from '../data/smartRoomScenario';
+import { U3_S06_SKILL_ID } from '../data/u3s06LearningContent';
 import type {
   CompletionAwardStatus,
   MasteryStageId,
@@ -10,10 +11,12 @@ import type {
   SkillScoreEvidenceStatus,
   SmartRoomAttempt,
   UserProfile,
+  VoicePracticeRecord,
 } from '../types/domain';
 import { canCompleteMission, evaluateMissionAttempt, hasEvent } from './missionEngine';
 import { validateCourseCompletion } from './skillCourseEngine';
 import { canCompleteSmartRoom, evaluateSmartRoomAttempt } from './smartRoomEngine';
+import { sanitizeVoicePracticeRecord } from './voiceLabEngine';
 
 export const CURRENT_SCHEMA_VERSION = 2;
 export const XP_PER_LEVEL = 200;
@@ -100,6 +103,7 @@ export function createDefaultGuestProfile(): UserProfile {
     xpTransactions: [],
     missionHistory: [],
     smartRoomHistory: [],
+    voicePracticeHistory: [],
     simulationMastery: {},
     realWorldPractice: [],
     unlockedAchievementIds: [],
@@ -216,9 +220,16 @@ export function recomputeSkillScores(profile: UserProfile): {
   const situationalEvidence: SkillScoreEvidenceStatus =
     socialSources >= 2 ? 'assessed' : socialSources === 1 ? 'provisional' : 'not_assessed';
 
-  // Presentation IQ: requires Voice & Performance Lab (remains honestly null)
-  const presentationIq = null;
-  const presentationEvidence: SkillScoreEvidenceStatus = 'not_assessed';
+  // Presentation IQ: computed strictly from validated learning evidence (NEVER mic permission or duration alone)
+  const u3Progress = profile.skillLearningProgress?.[U3_S06_SKILL_ID];
+  const u3Check = u3Progress ? validateCourseCompletion(u3Progress) : null;
+  const hasValidU3Course = Boolean(u3Check?.valid && u3Check.computedMasteryScore !== null);
+  const presentationIq = hasValidU3Course ? u3Check!.computedMasteryScore : null;
+  const presentationEvidence: SkillScoreEvidenceStatus = !hasValidU3Course
+    ? 'not_assessed'
+    : distinctRoomCount >= 1
+      ? 'assessed'
+      : 'provisional';
 
   // Adaptability: derived only from Smart Room adaptability / multiple distinct scenarios
   const roomAdapt = avgRoomDim('adaptability');
@@ -547,6 +558,9 @@ export function completeSkillLearningPath(
     updatedAt: now,
   };
 
+  const recomputed = recomputeSkillScores(updated);
+  updated.skillScores = recomputed.scores;
+  updated.skillScoreEvidence = recomputed.evidence;
   updated.masteryStage = calculateMasteryStage(updated);
   return {
     profile: updated,
@@ -640,4 +654,40 @@ export function addRealWorldPracticeLog(
 
   updated.masteryStage = calculateMasteryStage(updated);
   return updated;
+}
+
+/**
+ * Adds a sanitized personal voice practice metadata record (never raw audio blobs).
+ * Intentionally does NOT alter XP or Presentation IQ on its own.
+ */
+export function addVoicePracticeRecord(
+  profile: UserProfile,
+  record: VoicePracticeRecord,
+): UserProfile {
+  const sanitized = sanitizeVoicePracticeRecord(record);
+  if (!sanitized) return profile;
+  const nextHistory = [
+    sanitized,
+    ...(profile.voicePracticeHistory ?? []).filter((r) => r.id !== sanitized.id),
+  ].slice(0, 60);
+  return {
+    ...profile,
+    voicePracticeHistory: nextHistory,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Deletes one personal voice practice metadata record by ID.
+ */
+export function deleteVoicePracticeRecord(
+  profile: UserProfile,
+  recordId: string,
+): UserProfile {
+  const nextHistory = (profile.voicePracticeHistory ?? []).filter((r) => r.id !== recordId);
+  return {
+    ...profile,
+    voicePracticeHistory: nextHistory,
+    updatedAt: new Date().toISOString(),
+  };
 }

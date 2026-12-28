@@ -64,18 +64,21 @@ export function SkillUniverseView({
         </div>
       </section>
 
-      {/* Featured Complete 10-Stage Courses from Registry (U1-S04 & U5-S01) */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Featured Complete 10-Stage Courses from Registry (U1-S04, U5-S01 & U3-S06) */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {getRegisteredCourses().map((course) => {
           const doneCount = countValidCompletedStages(profile.skillLearningProgress?.[course.skillId]);
           const isPractical = course.domain === 'practical';
+          const isIntellectual = course.domain === 'intellectual';
           return (
             <div
               key={course.skillId}
               className={`flex flex-col justify-between gap-4 rounded-xl border p-5 sm:p-6 ${
                 isPractical
                   ? 'border-sky-500/60 bg-gradient-to-br from-[#0F223A] to-[#0F1629]'
-                  : 'border-violet-500/60 bg-gradient-to-br from-[#131C3A] to-[#0F1629]'
+                  : isIntellectual
+                    ? 'border-indigo-500/60 bg-gradient-to-br from-[#161B3E] to-[#0F1629]'
+                    : 'border-violet-500/60 bg-gradient-to-br from-[#131C3A] to-[#0F1629]'
               }`}
             >
               <div>
@@ -88,7 +91,7 @@ export function SkillUniverseView({
                   </span>
                   <span
                     className={`font-mono tabular-nums ${
-                      isPractical ? 'text-sky-300' : 'text-violet-300'
+                      isPractical ? 'text-sky-300' : isIntellectual ? 'text-indigo-300' : 'text-violet-300'
                     }`}
                   >
                     {doneCount}/{course.orderedStages.length}
@@ -107,7 +110,9 @@ export function SkillUniverseView({
                 className={`inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-colors ${
                   isPractical
                     ? 'bg-sky-600 hover:bg-sky-500'
-                    : 'bg-violet-600 hover:bg-violet-500'
+                    : isIntellectual
+                      ? 'bg-indigo-600 hover:bg-indigo-500'
+                      : 'bg-violet-600 hover:bg-violet-500'
                 }`}
               >
                 <span>

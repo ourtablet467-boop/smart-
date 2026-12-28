@@ -55,10 +55,10 @@ export const LEARNING_MODES: LearningMode[] = [
       bn: 'স্পষ্টতা, গতি, বিরতি এবং উপস্থাপনার গঠন অনুশীলন।',
       en: 'Clarity, pacing, pauses, articulation, and presentation structure practice.',
     },
-    status: 'planned',
+    status: 'available',
     implementedDetail: {
-      bn: 'তিনটি পারসোনা ও গোপনীয়তা কাঠামো প্রস্তুত; রেকর্ডিং এখনো যুক্ত হয়নি।',
-      en: 'Three persona blueprints ready; microphone recording not yet implemented.',
+      bn: '৩টি পারসোনা, লোকাল রেকর্ডিং/ওয়েভফর্ম, IndexedDB ও U3-S06 কোর্স চালু আছে।',
+      en: '3 personas, local recording/waveform, IndexedDB storage & U3-S06 course active.',
     },
   },
   {
@@ -189,7 +189,7 @@ export const INTELLIGENCE_UNIVERSES: IntelligenceUniverse[] = [
       bn: 'উচ্চারণ, গতি নিয়ন্ত্রণ, গল্প বলা এবং জটিল বিষয় সহজভাবে বোঝানো।',
       en: 'Projection, pacing, clear articulation, storytelling, and structured speaking.',
     },
-    status: 'planned',
+    status: 'in_development',
     availableModes: ['voice_lab', 'ai_roleplay', 'intelligence_challenges'],
     accentHex: '#6366F1',
     specialSystem: 'voice_personas',
@@ -331,7 +331,7 @@ const RAW_SKILLS_BY_UNIVERSE: Record<string, { domain: IntelligenceDomain; modes
       ['U3-S03', 'Speech Rhythm & Pacing', 'কথার ছন্দ ও গতি', 'Using intentional pauses so ideas land clearly.'],
       ['U3-S04', 'Clear Articulation', 'স্পষ্ট উচ্চারণ', 'Pronouncing words crisply across Bengali and English.'],
       ['U3-S05', 'Expressive Storytelling', 'অভিব্যক্তিপূর্ণ গল্প বলা', 'Bringing real examples alive with narrative flow.'],
-      ['U3-S06', 'News Presenter-style Delivery', 'সংবাদ উপস্থাপকের মতো পরিবেশন', 'Neutral, structured, crisp information delivery.'],
+      ['U3-S06', 'News Presenter-style Delivery', 'সংবাদ উপস্থাপকের মতো পরিবেশন', 'Neutral, structured, crisp information delivery. Full 10-stage voice course available.', 'available'],
       ['U3-S07', 'Explaining Complex Topics Simply', 'জটিল বিষয় সহজভাবে ব্যাখ্যা', 'Breaking difficult ideas into clear everyday steps.'],
       ['U3-S08', 'Spontaneous Speaking', 'তাৎক্ষণিক বক্তব্য', 'Organizing coherent answers on the spot.'],
       ['U3-S09', 'Persuasive Presentation', 'প্রভাবশালী উপস্থাপনা', 'Supporting claims with clear evidence and structure.'],
@@ -466,7 +466,7 @@ export const SKILLS: Skill[] = INTELLIGENCE_UNIVERSES.flatMap((universe) => {
     languages: ['bn', 'en'],
     learningModes: def.modes,
     recommendedStages:
-      id === 'U1-S04' || id === 'U5-S01'
+      id === 'U1-S04' || id === 'U5-S01' || id === 'U3-S06'
         ? [
             'introduction',
             'visual_learning',
@@ -570,6 +570,18 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
     criteriaNote: {
       bn: 'U5-S01 এর ১০টি ধাপ সম্পন্ন করলে',
       en: 'Complete all 10 stages of U5-S01',
+    },
+  },
+  {
+    id: 'skill_u3_s06_master',
+    title: { bn: 'উপস্থাপনা ও ভয়েস দক্ষ', en: 'Presenter Delivery Complete' },
+    description: {
+      bn: 'U3-S06 এর ভয়েস ল্যাব অনুশীলন ও সম্পূর্ণ ১০-ধাপের কোর্স সম্পন্ন করেছেন।',
+      en: 'Completed the local Voice Lab exercise and all 10 stages of U3-S06.',
+    },
+    criteriaNote: {
+      bn: 'U3-S06 এর ১০টি ধাপ ও ভয়েস অনুশীলন সম্পন্ন করলে',
+      en: 'Complete all 10 stages of U3-S06 with voice practice evidence',
     },
   },
 ];

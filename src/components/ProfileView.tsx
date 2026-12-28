@@ -170,7 +170,7 @@ export function ProfileView({
             ? 'স্কিল লার্নিং প্লেয়ার অগ্রগতি'
             : 'Skill Learning Player Progress'}
         </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {getRegisteredCourses().map((course) => {
             const prog = profile.skillLearningProgress?.[course.skillId];
             const completedStages = countValidCompletedStages(prog);

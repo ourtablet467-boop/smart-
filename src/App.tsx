@@ -243,6 +243,7 @@ export default function App() {
             aiStatus={aiStatus}
             onEnterWorld={() => setActiveSection('world')}
             onOpenSmartRoom={() => setSmartRoomOpen(true)}
+            onOpenSkillPlayer={(id) => setActiveSkillPlayerId(id)}
             onUpdateProfile={setProfile}
           />
         )}

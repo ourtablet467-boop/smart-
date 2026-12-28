@@ -26,6 +26,14 @@ import {
   U5_S01_XP_REWARD,
 } from '../data/u5s01LearningContent';
 import {
+  U3_S06_MIN_RECORDING_SEC,
+  U3_S06_ORDERED_STAGES,
+  U3_S06_SKILL_ID,
+  U3_S06_XP_REWARD,
+} from '../data/u3s06LearningContent';
+import { VOICE_PERSONA_CONFIGS, VOICE_PERSONA_ORDER } from '../data/voiceLabData';
+import { VOICE_PERSONAS } from '../data/futureSystems';
+import {
   STORAGE_KEY_V2,
   getFirebaseStatus,
   migrateAndValidateProfile,
@@ -53,6 +61,7 @@ import {
 import {
   CURRENT_SCHEMA_VERSION,
   addRealWorldPracticeLog,
+  addVoicePracticeRecord,
   calculateLevel,
   calculateMasteryStage,
   completeLabPrototype,
@@ -61,7 +70,20 @@ import {
   completeSmartRoomAndAwardXp,
   countDistinctCompletedScenarios,
   createDefaultGuestProfile,
+  deleteVoicePracticeRecord,
+  recomputeSkillScores,
 } from './progressionEngine';
+import {
+  analyzeAmplitudeSamples,
+  buildDeterministicVoiceFeedback,
+  createGeminiTranscriptPayload,
+  estimateSpeakingRate,
+  findForbiddenAudioField,
+  getSupportedAudioMimeType,
+  sanitizeVoicePracticeRecord,
+  stopMediaStreamTracks,
+  validateVoiceRecordingEvidence,
+} from './voiceLabEngine';
 import {
   appendSmartRoomAiTurn,
   askSmartRoomDeterministicQuestion,
@@ -984,4 +1006,399 @@ test('M3-27. valid completed U1-S04 and U5-S01 courses round-trip through persis
   assert.equal(countValidCompletedStages(reloaded.profile.skillLearningProgress[U5_S01_SKILL_ID]), 10);
   assert.equal(reloaded.profile.xp, U1_S04_XP_REWARD + U5_S01_XP_REWARD);
 });
+
+// =========================================================================
+// MILESTONE 04 TESTS — VOICE & INTELLECTUAL PRESENCE LAB + U3-S06 (22 tests)
+// =========================================================================
+
+function makeValidVoiceEvidence(overrides?: Partial<NonNullable<SkillLearningProgress['voicePracticeEvidence']>>) {
+  const metrics = analyzeAmplitudeSamples(
+    [0.01, 0.01, 0.01, 0.01, 0.01, 0.4, 0.5, 0.45, 0.01, 0.01, 0.01, 0.01, 0.01, 0.35, 0.42],
+    5.5,
+    100,
+  );
+  return {
+    sessionId: 'voice_test_001',
+    personaId: 'presenter' as const,
+    promptId: VOICE_PERSONA_CONFIGS.presenter.prompts[0].id,
+    durationSec: 5.5,
+    mimeType: 'audio/webm;codecs=opus',
+    metrics,
+    transcript: 'আগামীকাল সকাল আটটা থেকে দুপুর বারোটা পর্যন্ত পানি বন্ধ থাকবে।',
+    speakingRate: estimateSpeakingRate(
+      'আগামীকাল সকাল আটটা থেকে দুপুর বারোটা পর্যন্ত পানি বন্ধ থাকবে।',
+      5.5,
+      'bn',
+    ),
+    selfReviewChecks: ['main_point_clear', 'clear_ending'],
+    selfReviewNote: 'Pause before time range.',
+    completedAt: '2026-12-27T12:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeCompletedU3S06Progress(
+  overrides?: Partial<SkillLearningProgress>,
+): SkillLearningProgress {
+  return {
+    skillId: U3_S06_SKILL_ID,
+    currentStage: 'adaptive_test',
+    completedStages: [...U3_S06_ORDERED_STAGES],
+    guidedPracticeAnswers: {
+      u3_gp_1: 'u3_gp1_clear',
+      u3_gp_2: 'u3_gp2_key',
+      u3_gp_3: 'u3_gp3_concise',
+      u3_gp_4: 'u3_gp4_fact',
+    },
+    simulationChoiceId: 'u3_sim_presenter',
+    challengeQuestionId: 'u3_ch_structured',
+    masteryAnswers: {
+      u3_m_q1: 'u3_m1_order',
+      u3_m_q2: 'u3_m2_clarity',
+      u3_m_q3: 'u3_m3_slow',
+      u3_m_q4: 'u3_m4_separate',
+    },
+    reflectionText: 'আমি সংক্ষিপ্ত বিরতি ও স্পষ্ট সমাপ্তি অনুশীলন করেছি।',
+    adaptiveAnswerId: 'u3_ad_transfer',
+    realMissionNote: 'Practised calm notice briefing at home.',
+    realMissionConfirmed: true,
+    voicePracticeEvidence: makeValidVoiceEvidence(),
+    masteryScore: null,
+    xpAwarded: 0,
+    updatedAt: '2026-12-27T12:05:00.000Z',
+    ...overrides,
+  };
+}
+
+test('M4-01. COURSE_REGISTRY registers U3-S06 alongside U1-S04 and U5-S01', () => {
+  const courses = getRegisteredCourses();
+  assert.ok(courses.length >= 3);
+  const u3 = COURSE_REGISTRY[U3_S06_SKILL_ID];
+  assert.ok(u3);
+  assert.equal(u3.visualType, 'presentation_map');
+  assert.equal(u3.simulationType, 'voice_lab_sim');
+  assert.equal(u3.orderedStages.length, 10);
+});
+
+test('M4-02. U3 curriculum is in_development, U3-S06 is available, and other 9 U3 skills stay planned', () => {
+  const u3 = INTELLIGENCE_UNIVERSES.find((u) => u.id === 'U3');
+  assert.equal(u3?.status, 'in_development');
+  const u3Skills = SKILLS.filter((s) => s.universeId === 'U3');
+  assert.equal(u3Skills.length, 10);
+  const u3s06 = u3Skills.find((s) => s.id === U3_S06_SKILL_ID);
+  assert.equal(u3s06?.status, 'available');
+  assert.equal(u3s06?.recommendedStages.length, 10);
+  const plannedCount = u3Skills.filter((s) => s.id !== U3_S06_SKILL_ID && s.status === 'planned').length;
+  assert.equal(plannedCount, 9);
+});
+
+test('M4-03. All three voice personas are available and each has 5 bilingual prompts', () => {
+  assert.deepEqual(VOICE_PERSONA_ORDER, ['presenter', 'educator', 'speaker']);
+  assert.equal(VOICE_PERSONAS.every((p) => p.status === 'available'), true);
+  for (const pid of VOICE_PERSONA_ORDER) {
+    const cfg = VOICE_PERSONA_CONFIGS[pid];
+    assert.equal(cfg.prompts.length, 5);
+    assert.ok(cfg.objectives.length >= 3);
+    assert.ok(cfg.exampleStructure.length === 4);
+    assert.ok(cfg.rubric.length >= 3);
+    for (const pr of cfg.prompts) {
+      assert.ok(pr.title.bn.length > 0 && pr.title.en.length > 0);
+      assert.ok(pr.instruction.bn.length > 10 && pr.instruction.en.length > 10);
+    }
+  }
+});
+
+test('M4-04. U3-S06 rejects duplicate or unknown stages', () => {
+  const bad = makeCompletedU3S06Progress({
+    completedStages: [...U3_S06_ORDERED_STAGES, 'fake_voice_stage' as never],
+  });
+  assert.equal(validateCourseCompletion(bad).valid, false);
+  assert.throws(() => completeSkillLearningPath(createDefaultGuestProfile(), bad));
+});
+
+test('M4-05. U3-S06 rejects invalid mastery or adaptive answers', () => {
+  const badMastery = makeCompletedU3S06Progress({
+    masteryAnswers: { u3_m_q1: 'forged_answer' },
+  });
+  assert.equal(validateCourseCompletion(badMastery).valid, false);
+
+  const badAdaptive = makeCompletedU3S06Progress({
+    adaptiveAnswerId: 'nonexistent_adaptive',
+  });
+  assert.equal(validateCourseCompletion(badAdaptive).valid, false);
+});
+
+test('M4-06. U3-S06 rejects missing, empty, or too-short recording evidence', () => {
+  const missing = makeCompletedU3S06Progress({ voicePracticeEvidence: undefined });
+  assert.equal(validateCourseCompletion(missing).valid, false);
+
+  const tooShort = makeCompletedU3S06Progress({
+    voicePracticeEvidence: makeValidVoiceEvidence({ durationSec: 1.2 }),
+  });
+  assert.equal(validateCourseCompletion(tooShort).valid, false);
+  assert.throws(() => completeSkillLearningPath(createDefaultGuestProfile(), tooShort));
+});
+
+test('M4-07. validateVoiceRecordingEvidence rejects invalid persona, prompt, or NaN duration', () => {
+  assert.equal(
+    validateVoiceRecordingEvidence(
+      makeValidVoiceEvidence({ personaId: 'celebrity_clone' as never }),
+      U3_S06_MIN_RECORDING_SEC,
+    ).valid,
+    false,
+  );
+  assert.equal(
+    validateVoiceRecordingEvidence(
+      makeValidVoiceEvidence({ promptId: 'nonexistent_prompt' }),
+      U3_S06_MIN_RECORDING_SEC,
+    ).valid,
+    false,
+  );
+  assert.equal(
+    validateVoiceRecordingEvidence(
+      makeValidVoiceEvidence({ durationSec: Number.NaN }),
+      U3_S06_MIN_RECORDING_SEC,
+    ).valid,
+    false,
+  );
+});
+
+test('M4-08. U3-S06 awards 150 XP exactly once, unlocks skill_u3_s06_master, and replay is idempotent', () => {
+  const p = createDefaultGuestProfile();
+  const done = makeCompletedU3S06Progress();
+  const r1 = completeSkillLearningPath(p, done);
+  assert.equal(r1.status, 'first_completion');
+  assert.equal(r1.xpNewlyAwarded, U3_S06_XP_REWARD);
+  assert.equal(r1.recomputedMasteryScore, 100);
+  assert.ok(r1.profile.unlockedAchievementIds.includes('skill_u3_s06_master'));
+
+  const r2 = completeSkillLearningPath(r1.profile, done);
+  assert.equal(r2.status, 'already_awarded');
+  assert.equal(r2.xpNewlyAwarded, 0);
+  assert.equal(r2.profile.xp, U3_S06_XP_REWARD);
+});
+
+test('M4-09. Presentation IQ stays null with zero assessed evidence even after voice practice records are added', () => {
+  let p = createDefaultGuestProfile();
+  assert.equal(p.skillScores.presentationIq, null);
+  assert.equal(p.skillScoreEvidence.presentationIq, 'not_assessed');
+
+  p = addVoicePracticeRecord(p, {
+    id: 'rec_practice_1',
+    personaId: 'presenter',
+    promptId: VOICE_PERSONA_CONFIGS.presenter.prompts[0].id,
+    promptTitle: { bn: 'পরীক্ষা', en: 'Test' },
+    durationSec: 45,
+    approximatePauseCount: 4,
+    approximatePausePercent: 18,
+    approximateWpm: 120,
+    selfReviewNote: 'Long recording only',
+    deterministicFeedback: 'Good practice.',
+    createdAt: '2026-12-27T12:00:00.000Z',
+  });
+  const recomputed = recomputeSkillScores(p);
+  assert.equal(recomputed.scores.presentationIq, null);
+  assert.equal(recomputed.evidence.presentationIq, 'not_assessed');
+  assert.equal(p.xp, 0);
+});
+
+test('M4-10. Presentation IQ becomes provisional after U3-S06 and assessed when combined with Smart Room seminar', () => {
+  let p = createDefaultGuestProfile();
+  p = completeSkillLearningPath(p, makeCompletedU3S06Progress()).profile;
+  assert.equal(p.skillScores.presentationIq, 100);
+  assert.equal(p.skillScoreEvidence.presentationIq, 'provisional');
+
+  const srRes = completeSmartRoomAndAwardXp(
+    p,
+    makeValidSmartRoomAttempt({ strong: true }),
+    SMART_ROOM_SEMINAR_META.xpReward,
+    SMART_ROOM_SEMINAR_META.skillIds,
+  );
+  assert.equal(srRes.profile.skillScores.presentationIq, 100);
+  assert.equal(srRes.profile.skillScoreEvidence.presentationIq, 'assessed');
+});
+
+test('M4-11. estimateSpeakingRate explicitly marks estimates approximate for Bengali and English', () => {
+  const bn = estimateSpeakingRate('আজ সকাল দশটায় সবাই সময়মতো আসবেন। ধন্যবাদ সবাইকে।', 6, 'bn');
+  assert.equal(bn.isApproximate, true);
+  assert.ok(bn.tokenCountEstimate >= 6);
+  assert.ok(bn.estimatedWpm !== null && bn.estimatedWpm > 0);
+  assert.ok(bn.note.bn.includes('আনুমানিক'));
+
+  const empty = estimateSpeakingRate('   ', 10, 'en');
+  assert.equal(empty.isApproximate, true);
+  assert.equal(empty.estimatedWpm, null);
+});
+
+test('M4-12. analyzeAmplitudeSamples handles empty, NaN, and negative inputs safely', () => {
+  const empty = analyzeAmplitudeSamples([], 0, 100);
+  assert.equal(empty.hasValidAudioData, false);
+  assert.equal(empty.approximatePauseCount, 0);
+  assert.equal(empty.approximatePausePercent, 0);
+
+  const messy = analyzeAmplitudeSamples([Number.NaN, -0.5, 0, 0, 0, 0, 0, 0.5, 0.6, 99], 4, 100);
+  assert.equal(Number.isFinite(messy.avgRelativeAmplitude), true);
+  assert.equal(messy.peakRelativeAmplitude, 1);
+  assert.equal(messy.hasValidAudioData, true);
+  assert.ok(messy.approximatePauseCount >= 1);
+});
+
+test('M4-13. analyzeAmplitudeSamples detects pauses accurately on clear silent runs >= 400ms', () => {
+  const samples = [
+    0.5, 0.5, 0.45,
+    0.01, 0.01, 0.01, 0.01, 0.01, // 500ms pause
+    0.45, 0.5, 0.4,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // 600ms pause
+    0.5,
+  ];
+  const m = analyzeAmplitudeSamples(samples, 1.8, 100);
+  assert.equal(m.approximatePauseCount, 2);
+  assert.ok(m.approximatePausePercent > 50);
+});
+
+test('M4-14. getSupportedAudioMimeType falls back gracefully when MediaRecorder is absent or rejects all MIME types', () => {
+  assert.equal(getSupportedAudioMimeType(null), null);
+  assert.equal(
+    getSupportedAudioMimeType({ isTypeSupported: () => false }),
+    null,
+  );
+  assert.equal(
+    getSupportedAudioMimeType({ isTypeSupported: (mime) => mime === 'audio/mp4' }),
+    'audio/mp4',
+  );
+});
+
+test('M4-15. stopMediaStreamTracks stops every track safely and ignores missing/null streams', () => {
+  let stoppedCount = 0;
+  const mockStream = {
+    getTracks: () => [
+      { stop: () => { stoppedCount += 1; } },
+      { stop: () => { stoppedCount += 1; } },
+    ],
+  };
+  assert.equal(stopMediaStreamTracks(mockStream), 2);
+  assert.equal(stoppedCount, 2);
+  assert.equal(stopMediaStreamTracks(null), 0);
+  assert.equal(stopMediaStreamTracks(undefined), 0);
+});
+
+test('M4-16. buildDeterministicVoiceFeedback delivers honest coaching without fake scores', () => {
+  const ev = makeValidVoiceEvidence({ durationSec: 7.5 });
+  const feedbackEn = buildDeterministicVoiceFeedback(ev, 'en');
+  const feedbackBn = buildDeterministicVoiceFeedback(ev, 'bn');
+  assert.ok(feedbackEn.length > 30);
+  assert.ok(feedbackBn.length > 30);
+  assert.equal(/\d+\/100/.test(feedbackEn), false);
+});
+
+test('M4-17. createGeminiTranscriptPayload requires userConfirmed === true and excludes raw audio fields', () => {
+  assert.throws(() =>
+    createGeminiTranscriptPayload({
+      personaId: 'presenter',
+      promptId: VOICE_PERSONA_CONFIGS.presenter.prompts[0].id,
+      transcript: 'A clean test briefing.',
+      durationSec: 12,
+      language: 'en',
+      userConfirmed: false,
+    }),
+  );
+
+  const payload = createGeminiTranscriptPayload({
+    personaId: 'presenter',
+    promptId: VOICE_PERSONA_CONFIGS.presenter.prompts[0].id,
+    transcript: 'Water maintenance tomorrow 8 AM to 12 PM.',
+    durationSec: 12,
+    language: 'en',
+    userConfirmed: true,
+  });
+  assert.equal(payload.userConfirmed, true);
+  assert.equal(findForbiddenAudioField(payload), null);
+});
+
+test('M4-18. findForbiddenAudioField detects raw audio keys explicitly', () => {
+  assert.equal(findForbiddenAudioField({ audioBase64: 'data:audio/webm;base64,...' }), 'audioBase64');
+  assert.equal(findForbiddenAudioField({ audioBlob: {} }), 'audioBlob');
+  assert.equal(findForbiddenAudioField({ dataUrl: 'data:audio/ogg;...' }), 'dataUrl');
+  assert.equal(findForbiddenAudioField({ transcript: 'text only', userConfirmed: true }), null);
+});
+
+test('M4-19. addVoicePracticeRecord & deleteVoicePracticeRecord manage history cleanly', () => {
+  let p = createDefaultGuestProfile();
+  p = addVoicePracticeRecord(p, {
+    id: 'vp_1',
+    personaId: 'educator',
+    promptId: VOICE_PERSONA_CONFIGS.educator.prompts[0].id,
+    promptTitle: { bn: 'পানির চাপ', en: 'Water pressure' },
+    durationSec: 18,
+    approximatePauseCount: 2,
+    approximatePausePercent: 14,
+    approximateWpm: 110,
+    selfReviewNote: 'Good analogy',
+    deterministicFeedback: 'Clear length.',
+    createdAt: '2026-12-27T12:10:00.000Z',
+  });
+  assert.equal(p.voicePracticeHistory.length, 1);
+  p = deleteVoicePracticeRecord(p, 'vp_1');
+  assert.equal(p.voicePracticeHistory.length, 0);
+});
+
+test('M4-20. sanitizeVoicePracticeRecord strips stray audio/base64 fields before persistence', () => {
+  const sanitized = sanitizeVoicePracticeRecord({
+    id: 'vp_strip',
+    personaId: 'speaker',
+    promptId: VOICE_PERSONA_CONFIGS.speaker.prompts[0].id,
+    durationSec: 20,
+    audioBase64: 'SHOULD_BE_REMOVED',
+    audioBlob: { size: 9999 },
+    dataUrl: 'data:audio/webm;base64,ABC',
+    deterministicFeedback: 'Safe text.',
+  }) as unknown as Record<string, unknown>;
+  assert.ok(sanitized);
+  assert.equal('audioBase64' in sanitized, false);
+  assert.equal('audioBlob' in sanitized, false);
+  assert.equal('dataUrl' in sanitized, false);
+});
+
+test('M4-21. persistence migrates v1 profile cleanly with empty voicePracticeHistory and round-trips U3-S06', () => {
+  const v1 = migrateAndValidateProfile(JSON.stringify({ schemaVersion: 1, xp: 50, language: 'bn' }));
+  assert.equal(v1.migratedFromV1, true);
+  assert.deepEqual(v1.profile.voicePracticeHistory, []);
+
+  let p = createDefaultGuestProfile();
+  p = completeSkillLearningPath(p, makeCompletedU3S06Progress()).profile;
+  const reloaded = migrateAndValidateProfile(JSON.stringify(p));
+  assert.equal(countValidCompletedStages(reloaded.profile.skillLearningProgress[U3_S06_SKILL_ID]), 10);
+  assert.equal(reloaded.profile.skillScores.presentationIq, 100);
+});
+
+test('M4-22. persistence sanitizes malformed U3-S06 progress when voicePracticeEvidence is invalid', () => {
+  const sanitized = sanitizeSkillLearningProgress(U3_S06_SKILL_ID, {
+    skillId: U3_S06_SKILL_ID,
+    currentStage: 'challenge',
+    completedStages: [
+      'introduction',
+      'visual_learning',
+      'concepts',
+      'guided_practice',
+      'ai_simulation',
+    ],
+    guidedPracticeAnswers: {
+      u3_gp_1: 'u3_gp1_clear',
+      u3_gp_2: 'u3_gp2_key',
+      u3_gp_3: 'u3_gp3_concise',
+      u3_gp_4: 'u3_gp4_fact',
+    },
+    simulationChoiceId: 'u3_sim_presenter',
+    voicePracticeEvidence: {
+      sessionId: 'short',
+      personaId: 'presenter',
+      promptId: VOICE_PERSONA_CONFIGS.presenter.prompts[0].id,
+      durationSec: 1.0, // too short!
+    },
+  });
+  assert.ok(sanitized !== null);
+  assert.equal(sanitized.completedStages.includes('ai_simulation'), false);
+  assert.equal(sanitized.currentStage, 'ai_simulation');
+});
+
 
